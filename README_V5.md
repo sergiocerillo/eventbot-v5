@@ -151,10 +151,11 @@ if (typeof module !== 'undefined' && module.exports) {
 ## 🔐 Segurança
 
 As configurações do frontend não ficam mais hardcoded no JavaScript. Para testar
-localmente, use o botão **Config** do dashboard ou preencha as chaves no
-`localStorage` (`google_client_id`, `google_api_key` e `google_calendar_id`).
-Em produção, restrinja a API Key do Google por domínio no Google Cloud. Nunca
-use uma chave privada de service account no navegador.
+localmente, use o botão **Config** do dashboard ou preencha o Client ID e o
+Calendar ID no `localStorage` (`google_client_id` e `google_calendar_id`).
+O dashboard usa OAuth diretamente com a API REST do Google Calendar; uma API Key
+não é necessária para o login e a sincronização autenticada. Nunca use uma chave
+privada de service account no navegador.
 
 ### GitHub Secrets (recomendado)
 ```bash

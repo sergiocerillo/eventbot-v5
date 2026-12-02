@@ -14,10 +14,11 @@ let currentVenueFilter = null;
 let currentArtistFilter = null;
 
 // Google API State
-let gapiInited = false;
 let gisInited = false;
 let tokenClient = null;
 let accessToken = null;
+let loginInProgress = false;
+const scriptPromises = new Map();
 
 // Chatbot drag/resize state
 let isDragging = false;
@@ -113,26 +114,17 @@ function getDefaultVenues() {
 async function initGoogleAPI() {
   console.log('🔄 Carregando Google APIs...');
 
-  if (!cfg.clientId || !cfg.apiKey || !cfg.calendarId) {
+  if (!cfg.clientId) {
     updateLoginButton('configure');
-    chatMessage('bot', 'ℹ️ Google Calendar não configurado. Clique em “Configurar Google” para informar as credenciais.');
+    chatMessage('bot', 'ℹ️ Informe o Google Client ID em “Configurar Google” para entrar com sua conta.');
     return;
   }
 
   updateLoginButton('loading');
   
   try {
-    // Load GAPI
-    await loadScript('https://apis.google.com/js/api.js');
-    await new Promise((resolve) => gapi.load('client', resolve));
-    await gapi.client.init({
-      apiKey: cfg.apiKey,
-      discoveryDocs: ['https://www.googleapis.com/discovery/v1/apis/calendar/v3/rest'],
-    });
-    gapiInited = true;
-    console.log('✅ GAPI inicializado');
-    
-    // Load GIS
+    // O Google Identity Services é suficiente para obter o token OAuth.
+    // A sincronização usa a API REST do Calendar e não exige API Key.
     await loadScript('https://accounts.google.com/gsi/client');
     
     // Wait for google.accounts to be available
@@ -158,22 +150,40 @@ async function initGoogleAPI() {
     chatMessage('bot', '✅ Google API pronto! Clique em "Login Google" para conectar.');
   } catch (error) {
     console.error('❌ Erro ao inicializar Google API:', error);
-    updateLoginButton('error');
-    chatMessage('bot', `❌ Erro ao carregar Google API: ${error.message}`);
+    updateLoginButton('error', error.message);
+    chatMessage('bot', `❌ Não foi possível preparar o login Google: ${error.message}`);
   }
 }
 
 function loadScript(src) {
-  return new Promise((resolve, reject) => {
+  if (scriptPromises.has(src)) return scriptPromises.get(src);
+
+  const promise = new Promise((resolve, reject) => {
+    const existing = document.querySelector(`script[src="${src}"]`);
+    if (existing) {
+      if (window.google?.accounts) resolve();
+      else {
+        existing.addEventListener('load', resolve, {once: true});
+        existing.addEventListener('error', () => reject(new Error(`Falha ao carregar ${src}`)), {once: true});
+      }
+      return;
+    }
+
     const script = document.createElement('script');
     script.src = src;
     script.onload = resolve;
-    script.onerror = () => reject(new Error(`Falha ao carregar ${src}`));
+    script.onerror = () => {
+      scriptPromises.delete(src);
+      reject(new Error(`Falha ao carregar ${src}`));
+    };
     document.head.appendChild(script);
   });
+
+  scriptPromises.set(src, promise);
+  return promise;
 }
 
-function updateLoginButton(state) {
+function updateLoginButton(state, detail = '') {
   const btn = document.getElementById('btn-google-login');
   if (!btn) return;
   
@@ -195,9 +205,11 @@ function updateLoginButton(state) {
       btn.style.background = 'linear-gradient(135deg, #4CAF50, #45a049)';
       break;
     case 'error':
-      btn.textContent = '❌ Erro';
-      btn.disabled = true;
-      btn.style.opacity = '0.5';
+      btn.textContent = '🔄 Tentar login novamente';
+      btn.disabled = false;
+      btn.title = detail || 'Não foi possível preparar o login';
+      btn.style.opacity = '1';
+      btn.style.background = '';
       break;
     case 'configure':
       btn.textContent = '⚙️ Configurar Google';
@@ -209,27 +221,38 @@ function updateLoginButton(state) {
 }
 
 function handleLoginClick() {
-  if (!cfg.clientId || !cfg.apiKey || !cfg.calendarId) {
+  if (!cfg.clientId) {
     openSettings();
     return;
   }
 
-  if (!gapiInited || !gisInited) {
+  if (!gisInited || !tokenClient) {
     chatMessage('bot', '⚠️ Google API ainda não está pronto. Aguarde alguns segundos.');
     return;
   }
   
   if (accessToken) {
     handleSignOut();
-  } else {
+  } else if (!loginInProgress) {
+    loginInProgress = true;
+    updateLoginButton('loading');
     tokenClient.requestAccessToken();
   }
 }
 
 function handleAuthResponse(response) {
+  loginInProgress = false;
+
   if (response.error) {
     console.error('Erro de autenticação:', response.error);
-    chatMessage('bot', `❌ Erro: ${response.error}`);
+    updateLoginButton('ready');
+    chatMessage('bot', `❌ Login Google não autorizado: ${response.error_description || response.error}`);
+    return;
+  }
+
+  if (!response.access_token) {
+    updateLoginButton('ready');
+    chatMessage('bot', '❌ O Google não retornou um token de acesso. Tente novamente.');
     return;
   }
   
@@ -241,10 +264,10 @@ function handleAuthResponse(response) {
 }
 
 function handleSignOut() {
-  if (accessToken) {
-    google.accounts.oauth2.revoke(accessToken);
-    accessToken = null;
+  if (accessToken && window.google?.accounts?.oauth2?.revoke) {
+    google.accounts.oauth2.revoke(accessToken, () => {});
   }
+  accessToken = null;
   updateLoginButton('ready');
   chatMessage('bot', '👋 Desconectado do Google Calendar');
 }
@@ -256,15 +279,24 @@ async function syncCalendarEvents() {
   }
   
   try {
-    const response = await gapi.client.calendar.events.list({
-      calendarId: cfg.calendarId,
+    const params = new URLSearchParams({
       timeMin: new Date().toISOString(),
-      maxResults: 100,
-      singleEvents: true,
-      orderBy: 'startTime',
+      maxResults: '100',
+      singleEvents: 'true',
+      orderBy: 'startTime'
     });
+
+    const response = await fetch(
+      `https://www.googleapis.com/calendar/v3/calendars/${encodeURIComponent(cfg.calendarId || 'primary')}/events?${params}`,
+      {headers: {Authorization: `Bearer ${accessToken}`}}
+    );
+
+    const payload = await response.json();
+    if (!response.ok) {
+      throw new Error(payload.error?.message || `Google Calendar respondeu HTTP ${response.status}`);
+    }
     
-    const calendarEvents = response.result.items || [];
+    const calendarEvents = payload.items || [];
     
     if (calendarEvents.length === 0) {
       chatMessage('bot', '📅 Nenhum evento encontrado no calendário');
@@ -438,9 +470,8 @@ function setupNavigation() {
 
 function openSettings() {
   const values = {
-    google_client_id: window.prompt('Google Client ID (opcional):', cfg.clientId || ''),
-    google_api_key: window.prompt('Google API Key (opcional):', cfg.apiKey || ''),
-    google_calendar_id: window.prompt('ID do calendário:', cfg.calendarId || 'primary')
+    google_client_id: window.prompt('Google Client ID (obrigatório):', cfg.clientId || ''),
+    google_calendar_id: window.prompt('ID do calendário (use primary para o principal):', cfg.calendarId || 'primary')
   };
 
   if (Object.values(values).some(value => value === null)) return;

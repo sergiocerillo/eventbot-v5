@@ -35,7 +35,6 @@ const SUPABASE_CONFIG = {
 const EVENTBOT_CONFIG = {
   google: {
     clientId: readConfigValue('GOOGLE_CLIENT_ID', 'google_client_id'),
-    apiKey: readConfigValue('GOOGLE_API_KEY', 'google_api_key'),
     calendarId: readConfigValue('GOOGLE_CALENDAR_ID', 'google_calendar_id')
   },
   openRouterKey: readConfigValue('OPENROUTER_KEY', 'openrouter_key')
