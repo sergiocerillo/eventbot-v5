@@ -44,9 +44,7 @@ const DAYS = ['Dom','Seg','Ter','Qua','Qui','Sex','Sab'];
 
 // ── STATE ──
 let cfg = {
-  clientId: '483752309274-of13qhrd0udioaen2dvf8cno2egimsvq.apps.googleusercontent.com',
-  apiKey: 'AIzaSyBHopQnhjbP569baNBOxAMcHAnN-faQnm8',
-  calendarId: '39fbbd9c5f4505e1cb6cd6e61371d3563d8cc9d5fff677fc87e7b32abe14f767@group.calendar.google.com',
+  ...(globalThis.EVENTBOT_CONFIG?.google || {}),
   openRouterKey: '',
   serviceAccount: null,
 };

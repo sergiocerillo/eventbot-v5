@@ -150,6 +150,12 @@ if (typeof module !== 'undefined' && module.exports) {
 
 ## 🔐 Segurança
 
+As configurações do frontend não ficam mais hardcoded no JavaScript. Para testar
+localmente, use o botão **Config** do dashboard ou preencha as chaves no
+`localStorage` (`google_client_id`, `google_api_key` e `google_calendar_id`).
+Em produção, restrinja a API Key do Google por domínio no Google Cloud. Nunca
+use uma chave privada de service account no navegador.
+
 ### GitHub Secrets (recomendado)
 ```bash
 # Se repo for público, use GitHub Secrets:

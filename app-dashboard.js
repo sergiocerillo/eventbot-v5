@@ -29,9 +29,7 @@ let resizeStartHeight = 0;
 
 // ── CONFIG ──
 const cfg = {
-  clientId: '483752309274-of13qhrd0udioaen2dvf8cno2egimsvq.apps.googleusercontent.com',
-  apiKey: 'AIzaSyBHopQnhjbP569baNBOxAMcHAnN-faQnm8',
-  calendarId: '39fbbd9c5f4505e1cb6cd6e61371d3563d8cc9d5fff677fc87e7b32abe14f767@group.calendar.google.com',
+  ...(globalThis.EVENTBOT_CONFIG?.google || {})
 };
 
 // ── INITIALIZATION ──
@@ -114,6 +112,13 @@ function getDefaultVenues() {
 // ── GOOGLE CALENDAR API ──
 async function initGoogleAPI() {
   console.log('🔄 Carregando Google APIs...');
+
+  if (!cfg.clientId || !cfg.apiKey || !cfg.calendarId) {
+    updateLoginButton('error');
+    chatMessage('bot', 'ℹ️ Google Calendar não configurado. Use Configurações para informar as credenciais.');
+    return;
+  }
+
   updateLoginButton('loading');
   
   try {
@@ -417,6 +422,28 @@ function setupNavigation() {
 
   document.getElementById('btn-theme')?.addEventListener('click', toggleTheme);
   document.getElementById('btn-google-login')?.addEventListener('click', handleLoginClick);
+  document.getElementById('btn-settings')?.addEventListener('click', openSettings);
+}
+
+function openSettings() {
+  const values = {
+    google_client_id: window.prompt('Google Client ID (opcional):', cfg.clientId || ''),
+    google_api_key: window.prompt('Google API Key (opcional):', cfg.apiKey || ''),
+    google_calendar_id: window.prompt('ID do calendário:', cfg.calendarId || 'primary')
+  };
+
+  if (Object.values(values).some(value => value === null)) return;
+
+  try {
+    Object.entries(values).forEach(([key, value]) => {
+      if (value.trim()) localStorage.setItem(key, value.trim());
+      else localStorage.removeItem(key);
+    });
+    chatMessage('bot', '✅ Configuração salva. Recarregando o dashboard...');
+    window.setTimeout(() => window.location.reload(), 400);
+  } catch (error) {
+    chatMessage('bot', `❌ Não foi possível salvar a configuração: ${error.message}`);
+  }
 }
 
 function switchTab(tabName) {

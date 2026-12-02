@@ -1,5 +1,10 @@
-#!/bin/bash
-cd /Users/sergiocerillo/Documents/Web\ Systems/Events
-git add app.js extraction.js db.js config.js .env.example .gitignore
-git commit -m "Fix: Critical bugs and security improvements"
-git push -u origin fix/critical-bugs-and-security
+#!/usr/bin/env bash
+set -euo pipefail
+
+cd "$(dirname "$0")"
+message="${1:-fix: harden browser configuration and setup checks}"
+branch="$(git branch --show-current)"
+
+git add -A
+git commit -m "$message"
+git push -u origin "$branch"

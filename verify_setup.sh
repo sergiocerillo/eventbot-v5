@@ -21,28 +21,20 @@ for file in "${REQUIRED_FILES[@]}"; do
 done
 
 echo ""
-echo "Checking extraction.js syntax..."
-node -c extraction.js 2>&1
-EXTRACTION_STATUS=$?
-if [ $EXTRACTION_STATUS -eq 0 ]; then
-  echo "  ✅ extraction.js: syntax OK"
-else
-  echo "  ❌ extraction.js: syntax ERROR"
-fi
-
-echo ""
-echo "Checking app.js syntax..."
-node -c app.js 2>&1
-APP_STATUS=$?
-if [ $APP_STATUS -eq 0 ]; then
-  echo "  ✅ app.js: syntax OK"
-else
-  echo "  ❌ app.js: syntax ERROR"
-fi
+echo "Checking JavaScript syntax..."
+JS_STATUS=0
+for file in config.js db.js extraction_config.js extraction.js app.js app-dashboard.js; do
+  if node --check "$file" >/dev/null 2>&1; then
+    echo "  ✅ $file: syntax OK"
+  else
+    echo "  ❌ $file: syntax ERROR"
+    JS_STATUS=1
+  fi
+done
 
 echo ""
 echo "Checking for old extractFromLink function..."
-OLD_FUNCS=$(grep -c "async function extractFromLink(" app.js || true)
+OLD_FUNCS=$(rg -c "async function extractFromLink\(" app.js || echo 0)
 if [ $OLD_FUNCS -gt 0 ]; then
   echo "  ❌ Found $OLD_FUNCS old extractFromLink functions"
 else
@@ -51,11 +43,32 @@ fi
 
 echo ""
 echo "Checking for extractFromLinkEnhanced calls..."
-NEW_CALLS=$(grep -c "extractFromLinkEnhanced(" app.js || true)
+NEW_CALLS=$(rg -c "extractFromLinkEnhanced\(" app.js || echo 0)
 echo "  Found $NEW_CALLS calls to extractFromLinkEnhanced"
 
 echo ""
+echo "Checking browser-safe configuration..."
+CONFIG_STATUS=0
+if rg -n "^[[:space:]]*[^/].*process\.env" config.js >/dev/null; then
+  echo "  ❌ config.js accesses a server-only environment object"
+  CONFIG_STATUS=1
+else
+  echo "  ✅ config.js is browser-safe"
+fi
+
+if rg -n "AIza[0-9A-Za-z_-]{20,}|private_key:[[:space:]]*['\"]" app.js app-dashboard.js >/dev/null; then
+  echo "  ❌ hardcoded Google credentials found"
+  CONFIG_STATUS=1
+else
+  echo "  ✅ no hardcoded Google credentials found"
+fi
+
+echo ""
 echo "━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━"
+if [ $JS_STATUS -ne 0 ] || [ $CONFIG_STATUS -ne 0 ]; then
+  exit 1
+fi
+
 echo "  Files ready for GitHub Pages:"
 echo "  - index.html"
 echo "  - app.js"
