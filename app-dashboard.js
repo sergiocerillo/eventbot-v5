@@ -523,7 +523,6 @@ function setupNavigation() {
   document.getElementById('btn-theme')?.addEventListener('click', toggleTheme);
   document.getElementById('btn-google-login')?.addEventListener('click', handleLoginClick);
   document.getElementById('btn-settings')?.addEventListener('click', openSettings);
-  document.getElementById('btn-add-event')?.addEventListener('click', openEventModal);
   document.getElementById('btn-cancel-event')?.addEventListener('click', closeEventModal);
   document.getElementById('event-form')?.addEventListener('submit', saveManualEvent);
   document.getElementById('event-poster-url')?.addEventListener('input', previewPosterUrl);
@@ -1023,4 +1022,5 @@ function escapeHtml(text) {
 // ── EXPORTS ──
 window.deleteEvent = deleteEvent;
 window.handleLoginClick = handleLoginClick;
+window.openEventModal = openEventModal;
 window.toggleTheme = toggleTheme;
