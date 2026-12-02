@@ -34,6 +34,8 @@ const cfg = {
   ...(globalThis.EVENTBOT_CONFIG?.google || {})
 };
 
+const POSTER_LOOKUP_VERSION = 2;
+
 // Catálogo inicial de casas de shows e espaços culturais da capital.
 // O usuário pode complementar a lista pelo localStorage sem perder os padrões.
 const SHOW_VENUES = [
@@ -195,7 +197,7 @@ async function fetchText(url) {
     const response = await fetch(url, {mode: 'cors', signal: AbortSignal.timeout(8000)});
     if (response.ok) return response.text();
   } catch (error) {
-    // Muitos sites bloqueiam leitura cross-origin; nesse caso o placeholder é mantido.
+    // Sites sem CORS mantêm o placeholder sem enviar a URL a um proxy externo.
   }
 
   return '';
@@ -218,7 +220,7 @@ function extractPosterFromSearchHtml(html) {
   // Fallback para imagens públicas expostas diretamente pelo HTML.
   for (const image of document.querySelectorAll('img')) {
     const source = sanitizeImageUrl(image.getAttribute('src') || image.getAttribute('data-src') || '');
-    if (source && !/google|bing|gstatic|microsoft/i.test(source)) return source;
+    if (source && !/googlelogo|binglogo|microsoft\.com.*logo/i.test(source)) return source;
   }
   return '';
 }
@@ -241,6 +243,7 @@ async function searchPosterByTitle(title) {
 async function discoverPoster(event) {
   if (event.posterUrl || !event.title || event.posterLookupAttempted || event.type === 'movie') return '';
   event.posterLookupAttempted = true;
+  event.posterLookupVersion = POSTER_LOOKUP_VERSION;
 
   if (event.ticketLink) {
     const ticketUrl = event.ticketLink.trim();
@@ -260,7 +263,7 @@ async function discoverPoster(event) {
 
 async function hydratePosters() {
   const pending = events
-    .filter(event => !event.posterUrl && event.ticketLink && !event.posterLookupAttempted)
+    .filter(event => !event.posterUrl && event.title && !event.posterLookupAttempted)
     .slice(0, 8);
   if (!pending.length) return;
 
@@ -287,12 +290,18 @@ function normalizeEvent(event = {}) {
   return {
     ...event,
     id: event.id || `event-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
+    calendarEventId: event.calendarEventId || event.googleEventId ||
+      (event.platform === 'google-calendar' ? event.id : ''),
     title: String(event.title || 'Sem título').trim(),
     date: event.date || new Date().toISOString().slice(0, 10),
     times: Array.isArray(event.times) && event.times.length ? event.times : ['19:00'],
     venue: String(event.venue || event.venue_name || '').trim(),
     ticketLink: String(event.ticketLink || event.ticket_link || event.url || event.link || '').trim(),
     posterUrl,
+    posterLookupVersion: event.posterLookupVersion || 0,
+    posterLookupAttempted: event.posterLookupVersion === POSTER_LOOKUP_VERSION
+      ? Boolean(event.posterLookupAttempted)
+      : false,
     type: event.type || detectEventType(event.title || '')
   };
 }
@@ -364,7 +373,7 @@ async function initGoogleAPI() {
     
     tokenClient = google.accounts.oauth2.initTokenClient({
       client_id: cfg.clientId,
-      scope: 'https://www.googleapis.com/auth/calendar.readonly',
+      scope: 'https://www.googleapis.com/auth/calendar',
       callback: handleAuthResponse,
     });
     gisInited = true;
@@ -484,7 +493,7 @@ function handleAuthResponse(response) {
   updateLoginButton('connected');
   chatMessage('bot', '✅ Login realizado! Sincronizando eventos...');
   
-  syncCalendarEvents();
+  void syncCalendarEvents();
 }
 
 function handleSignOut() {
@@ -524,6 +533,7 @@ async function syncCalendarEvents() {
     
     if (calendarEvents.length === 0) {
       chatMessage('bot', '📅 Nenhum evento encontrado no calendário');
+      await reconcileLocalEvents();
       return;
     }
     
@@ -532,14 +542,20 @@ async function syncCalendarEvents() {
     // Convert and merge events
     const newEvents = calendarEvents.map(convertCalendarEvent);
     
-    // Add only new events (avoid duplicates)
+    // Atualiza eventos já vinculados e adiciona os novos sem duplicar.
     let addedCount = 0;
     newEvents.forEach(newEv => {
-      const exists = events.some(ev => 
-        ev.id === newEv.id || 
+      const existing = events.find(ev =>
+        ev.calendarEventId === newEv.calendarEventId ||
+        ev.id === newEv.id ||
         (ev.title === newEv.title && ev.date === newEv.date)
       );
-      if (!exists) {
+      if (existing) {
+        Object.assign(existing, newEv, {
+          id: existing.id,
+          posterUrl: existing.posterUrl || newEv.posterUrl
+        });
+      } else {
         events.push(newEv);
         addedCount++;
       }
@@ -549,11 +565,109 @@ async function syncCalendarEvents() {
     extractArtists();
     renderDashboard();
     void hydratePosters();
+    await reconcileLocalEvents();
     
     chatMessage('bot', `✅ ${addedCount} novos eventos adicionados!`);
   } catch (error) {
     console.error('Erro ao sincronizar:', error);
     chatMessage('bot', `❌ Erro: ${error.message}`);
+  }
+}
+
+function calendarUrl(eventId = '') {
+  const base = `https://www.googleapis.com/calendar/v3/calendars/${encodeURIComponent(cfg.calendarId || 'primary')}/events`;
+  return eventId ? `${base}/${encodeURIComponent(eventId)}` : base;
+}
+
+async function calendarRequest(method, eventId = '', body = null) {
+  if (!accessToken) throw new Error('Faça login no Google antes de alterar eventos.');
+  const response = await fetch(calendarUrl(eventId), {
+    method,
+    headers: {
+      Authorization: `Bearer ${accessToken}`,
+      'Content-Type': 'application/json'
+    },
+    body: body ? JSON.stringify(body) : undefined
+  });
+  const payload = response.status === 204 ? null : await response.json();
+  if (!response.ok) {
+    throw new Error(payload?.error?.message || `Google Calendar respondeu HTTP ${response.status}`);
+  }
+  return payload;
+}
+
+function eventCalendarPayload(event) {
+  const time = event.times?.[0] || '19:00';
+  const [hours, minutes] = time.split(':').map(Number);
+  const startMinutes = (Number.isFinite(hours) ? hours : 19) * 60 + (Number.isFinite(minutes) ? minutes : 0);
+  const endMinutes = Math.min(startMinutes + 180, 23 * 60 + 59);
+  const endHours = String(Math.floor(endMinutes / 60)).padStart(2, '0');
+  const endMins = String(endMinutes % 60).padStart(2, '0');
+  const description = [
+    event.desc || event.description || '',
+    event.ticketLink ? `Ingressos: ${event.ticketLink}` : '',
+    /^https?:\/\//i.test(event.posterUrl || '') ? `Poster: ${event.posterUrl}` : ''
+  ].filter(Boolean).join('\n\n');
+
+  return {
+    summary: event.title,
+    description,
+    location: event.venue || '',
+    start: {dateTime: `${event.date}T${time}:00`, timeZone: 'America/Sao_Paulo'},
+    end: {dateTime: `${event.date}T${endHours}:${endMins}:00`, timeZone: 'America/Sao_Paulo'}
+  };
+}
+
+async function createCalendarEvent(event) {
+  return calendarRequest('POST', '', eventCalendarPayload(event));
+}
+
+async function updateCalendarEvent(event) {
+  if (!event.calendarEventId) return createCalendarEvent(event);
+  return calendarRequest('PATCH', event.calendarEventId, eventCalendarPayload(event));
+}
+
+async function deleteCalendarEvent(event) {
+  if (!event.calendarEventId) return;
+  await calendarRequest('DELETE', event.calendarEventId);
+}
+
+async function findCalendarEvent(event) {
+  const params = new URLSearchParams({
+    q: event.title,
+    timeMin: `${event.date}T00:00:00-03:00`,
+    timeMax: `${event.date}T23:59:59-03:00`,
+    singleEvents: 'true',
+    maxResults: '10'
+  });
+  const response = await fetch(`${calendarUrl()}?${params}`, {
+    headers: {Authorization: `Bearer ${accessToken}`}
+  });
+  const payload = await response.json();
+  if (!response.ok) return null;
+  return (payload.items || []).find(item => item.summary === event.title) || null;
+}
+
+async function reconcileLocalEvents() {
+  const pending = events.filter(event =>
+    !event.calendarEventId && event.platform !== 'google-calendar'
+  ).slice(0, 50);
+  let changed = false;
+
+  for (const event of pending) {
+    try {
+      const existing = await findCalendarEvent(event);
+      const remote = existing || await createCalendarEvent(event);
+      event.calendarEventId = remote.id;
+      changed = true;
+    } catch (error) {
+      console.warn('Não foi possível vincular evento local:', error.message);
+    }
+  }
+
+  if (changed) {
+    saveEvents();
+    renderDashboard();
   }
 }
 
@@ -567,6 +681,7 @@ function convertCalendarEvent(calEvent) {
   
   return normalizeEvent({
     id: calEvent.id,
+    calendarEventId: calEvent.id,
     title: calEvent.summary || 'Sem título',
     date: date.toISOString().split('T')[0],
     times: [date.toTimeString().slice(0, 5)],
@@ -797,6 +912,11 @@ function readImageFile(file) {
 
 async function saveManualEvent(event) {
   event.preventDefault();
+  if (!accessToken) {
+    chatMessage('bot', '🔐 Faça login no Google antes de salvar alterações.');
+    return;
+  }
+
   const file = document.getElementById('event-poster-file')?.files?.[0];
   const posterInput = document.getElementById('event-poster-url')?.value.trim() || '';
 
@@ -823,11 +943,13 @@ async function saveManualEvent(event) {
       platform: 'manual'
     });
 
-    if (existing) {
-      Object.assign(existing, updatedEvent);
-    } else {
-      events.unshift(updatedEvent);
-    }
+    const remoteEvent = existing
+      ? await updateCalendarEvent(updatedEvent)
+      : await createCalendarEvent(updatedEvent);
+    updatedEvent.calendarEventId = remoteEvent.id;
+
+    if (existing) Object.assign(existing, updatedEvent);
+    else events.unshift(updatedEvent);
     if (!saveEvents()) return;
     extractArtists();
     renderDashboard();
@@ -1034,17 +1156,26 @@ function renderArtists() {
 }
 
 // ── EVENT ACTIONS ──
-function deleteEvent(eventId) {
+async function deleteEvent(eventId) {
   if (!confirm('Tem certeza que deseja deletar este evento?')) return;
-  
-  const beforeLength = events.length;
-  events = events.filter(ev => (ev.id || ev.date) !== eventId);
-  
-  if (events.length < beforeLength) {
+
+  const event = events.find(item => (item.id || item.date) === eventId);
+  if (!event) return;
+  if (!accessToken) {
+    chatMessage('bot', '🔐 Faça login no Google antes de excluir eventos.');
+    return;
+  }
+
+  try {
+    await deleteCalendarEvent(event);
+    events = events.filter(item => item !== event);
     saveEvents();
     extractArtists();
     renderDashboard();
-    chatMessage('bot', '✅ Evento deletado!');
+    chatMessage('bot', '✅ Evento excluído da plataforma e do Google Calendar.');
+  } catch (error) {
+    console.error('Erro ao excluir evento:', error);
+    chatMessage('bot', `❌ O evento não foi excluído do Google Calendar: ${error.message}`);
   }
 }
 
