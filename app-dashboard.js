@@ -286,6 +286,12 @@ function normalizeEvent(event = {}) {
     event.posterUrl || event.poster || event.imageUrl || event.image || event.cover ||
     findImageUrl(event.desc || event.description || '')
   );
+  const rawType = String(event.type || event.category || '').trim().toLowerCase();
+  const type = ['movie', 'filme', 'film', 'cinema'].includes(rawType)
+    ? 'movie'
+    : ['show', 'concert', 'concerto'].includes(rawType)
+      ? 'show'
+      : detectEventType(event.title || '');
 
   return {
     ...event,
@@ -302,9 +308,7 @@ function normalizeEvent(event = {}) {
     posterLookupAttempted: event.posterLookupVersion === POSTER_LOOKUP_VERSION
       ? Boolean(event.posterLookupAttempted)
       : false,
-    type: event.type === 'movie' || event.type === 'show'
-      ? event.type
-      : detectEventType(event.title || '')
+    type
   };
 }
 
@@ -1071,12 +1075,14 @@ function createEventCard(ev) {
   const times = Array.isArray(ev.times) ? ev.times : ['19:00'];
   const date = formatDate(ev.date);
   const posterUrl = sanitizeImageUrl(ev.posterUrl);
-  const venue = ev.venue || ev.venue_addr || 'Local não informado';
+  const venue = ev.venue && ev.venue !== 'Local não especificado'
+    ? ev.venue
+    : ev.venue_addr || 'Local não informado';
   
   card.innerHTML = `
     <div class="event-poster-wrap">
       ${posterUrl ? '<img class="event-poster" alt="Poster do evento">' : ''}
-      <div class="event-poster-placeholder" ${posterUrl ? 'style="display:none"' : ''}>🎵</div>
+      <div class="event-poster-placeholder" ${posterUrl ? 'style="display:none"' : ''}>${isMovie ? '🎬' : '🎵'}</div>
     </div>
     <div class="event-card-header">
       <div class="event-title">${escapeHtml(ev.title || 'Sem título')}</div>
