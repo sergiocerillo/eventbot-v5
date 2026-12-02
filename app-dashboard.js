@@ -18,6 +18,7 @@ let gisInited = false;
 let tokenClient = null;
 let accessToken = null;
 let loginInProgress = false;
+let editingEventId = null;
 const scriptPromises = new Map();
 
 // Chatbot drag/resize state
@@ -32,6 +33,52 @@ let resizeStartHeight = 0;
 const cfg = {
   ...(globalThis.EVENTBOT_CONFIG?.google || {})
 };
+
+// Catálogo inicial de casas de shows e espaços culturais da capital.
+// O usuário pode complementar a lista pelo localStorage sem perder os padrões.
+const SHOW_VENUES = [
+  {name:'Allianz Parque',addr:'Av. Francisco Matarazzo, 1705 - Água Branca, São Paulo - SP'},
+  {name:'Audio',addr:'Av. Francisco Matarazzo, 694 - Barra Funda, São Paulo - SP'},
+  {name:'Autódromo de Interlagos',addr:'Av. Sen. Teotonio Vilela, 261 - Interlagos, São Paulo - SP'},
+  {name:'Blue Note São Paulo',addr:'Av. Paulista, 2073 - 2º andar - Consolação, São Paulo - SP'},
+  {name:'Bourbon Street Music Club',addr:'Rua dos Chanés, 127 - Moema, São Paulo - SP'},
+  {name:'Burning House',addr:'Av. Santa Marina, 247 - Água Branca, São Paulo - SP'},
+  {name:'Carioca Club Pinheiros',addr:'Rua Cardeal Arcoverde, 2899 - Pinheiros, São Paulo - SP'},
+  {name:'Casa Natura Musical',addr:'Rua Artur de Azevedo, 2134 - Pinheiros, São Paulo - SP'},
+  {name:'Casa Rockambole',addr:'Rua Belmiro Braga, 119 - Pinheiros, São Paulo - SP'},
+  {name:'Centro Cultural São Paulo',addr:'Rua Vergueiro, 1000 - Paraíso, São Paulo - SP'},
+  {name:'Cine Joia',addr:'Praça Carlos Gomes, 82 - Liberdade, São Paulo - SP'},
+  {name:'City Lights Music Hall',addr:'Rua Padre Garcia Velho, 61 - Pinheiros, São Paulo - SP'},
+  {name:'Espaço Unimed',addr:'Rua Tagipuru, 795 - Barra Funda, São Paulo - SP'},
+  {name:'Fabrique Club',addr:'Rua Barra Funda, 1071 - Barra Funda, São Paulo - SP'},
+  {name:'Fenda 315',addr:'Rua Doutor Cândido Espinheira, 315 - Perdizes, São Paulo - SP'},
+  {name:'Hangar 110',addr:'Rua Rodolfo Miranda, 110 - Bom Retiro, São Paulo - SP'},
+  {name:'JazzB',addr:'Rua General Jardim, 43 - Vila Buarque, São Paulo - SP'},
+  {name:'La Iglesia',addr:'Rua João Moura, 515 - Pinheiros, São Paulo - SP'},
+  {name:'Manifesto Bar',addr:'Rua Ramos Batista, 207 - Vila Olímpia, São Paulo - SP'},
+  {name:'Memorial da América Latina',addr:'Av. Mário de Andrade, 664 - Barra Funda, São Paulo - SP'},
+  {name:'Morrison Rock Bar',addr:'Rua Inácio Pereira da Rocha, 520 - Pinheiros, São Paulo - SP'},
+  {name:'Praça das Artes',addr:'Av. São João, 281 - Centro, São Paulo - SP'},
+  {name:'Red Star Studios',addr:'Rua Teodoro Sampaio, 462 - Pinheiros, São Paulo - SP'},
+  {name:'Sesc 24 de Maio',addr:'Rua 24 de Maio, 109 - República, São Paulo - SP'},
+  {name:'Sesc Belenzinho',addr:'Rua Padre Adelino, 1000 - Belenzinho, São Paulo - SP'},
+  {name:'Sesc Bom Retiro',addr:'Alameda Nothmann, 185 - Campos Elíseos, São Paulo - SP'},
+  {name:'Sesc Consolação',addr:'Rua Doutor Vila Nova, 245 - Vila Buarque, São Paulo - SP'},
+  {name:'Sesc Ipiranga',addr:'Rua Bom Pastor, 822 - Ipiranga, São Paulo - SP'},
+  {name:'Sesc Pinheiros',addr:'Rua Paes Leme, 195 - Pinheiros, São Paulo - SP'},
+  {name:'Sesc Pompeia',addr:'Rua Clélia, 93 - Pompeia, São Paulo - SP'},
+  {name:'Sesc Vila Mariana',addr:'Rua Pelotas, 141 - Vila Mariana, São Paulo - SP'},
+  {name:'Suhai Music Hall',addr:'Av. das Nações Unidas, 22540 - Jurubatuba, São Paulo - SP'},
+  {name:'Teatro Bradesco',addr:'Rua Palestra Itália, 500 - Perdizes, São Paulo - SP'},
+  {name:'Teatro Gazeta',addr:'Av. Paulista, 900 - Bela Vista, São Paulo - SP'},
+  {name:'Teatro Oficina',addr:'Rua Jaceguai, 520 - Bela Vista, São Paulo - SP'},
+  {name:'Teatro Renault',addr:'Av. Brigadeiro Luís Antônio, 411 - Bela Vista, São Paulo - SP'},
+  {name:'Terra SP',addr:'Av. Salim Antonio Curiati, 160 - Campo Grande, São Paulo - SP'},
+  {name:'Tokio Marine Hall',addr:'Rua Bragança Paulista, 1281 - Várzea de Baixo, São Paulo - SP'},
+  {name:'Vibra São Paulo',addr:'Av. das Nações Unidas, 17955 - Vila Almeida, São Paulo - SP'},
+  {name:'Villa Country',addr:'Av. Francisco Matarazzo, 774 - Água Branca, São Paulo - SP'},
+  {name:'Vip Station',addr:'Rua Gibraltar, 346 - Santo Amaro, São Paulo - SP'}
+];
 
 // ── INITIALIZATION ──
 window.addEventListener('DOMContentLoaded', async () => {
@@ -73,7 +120,11 @@ function loadData() {
   // Load venues
   try {
     const saved = localStorage.getItem('eventbot_venues');
-    venues = saved ? JSON.parse(saved) : getDefaultVenues();
+    const storedVenues = saved ? JSON.parse(saved) : [];
+    venues = mergeVenues(Array.isArray(storedVenues) ? storedVenues : []);
+    if (venues.length !== storedVenues.length) {
+      localStorage.setItem('eventbot_venues', JSON.stringify(venues));
+    }
   } catch (e) {
     venues = getDefaultVenues();
   }
@@ -150,18 +201,61 @@ async function fetchText(url) {
   return '';
 }
 
+function extractPosterFromSearchHtml(html) {
+  const document = new DOMParser().parseFromString(html, 'text/html');
+
+  // Bing publica a URL da imagem original no atributo `m` dos resultados.
+  for (const result of document.querySelectorAll('a.iusc')) {
+    try {
+      const metadata = JSON.parse(result.getAttribute('m') || '{}');
+      const image = sanitizeImageUrl(metadata.turl || metadata.murl || '');
+      if (image) return image;
+    } catch (error) {
+      // Ignora resultados malformados e tenta o próximo.
+    }
+  }
+
+  // Fallback para imagens públicas expostas diretamente pelo HTML.
+  for (const image of document.querySelectorAll('img')) {
+    const source = sanitizeImageUrl(image.getAttribute('src') || image.getAttribute('data-src') || '');
+    if (source && !/google|bing|gstatic|microsoft/i.test(source)) return source;
+  }
+  return '';
+}
+
+async function searchPosterByTitle(title) {
+  const query = `${title} show flyer poster São Paulo`;
+  const searchUrls = [
+    `https://www.bing.com/images/search?q=${encodeURIComponent(query)}`,
+    `https://www.google.com/search?tbm=isch&q=${encodeURIComponent(query)}`
+  ];
+
+  for (const url of searchUrls) {
+    const html = await fetchText(url);
+    const poster = extractPosterFromSearchHtml(html);
+    if (poster) return poster;
+  }
+  return '';
+}
+
 async function discoverPoster(event) {
-  if (event.posterUrl || !event.ticketLink || event.posterLookupAttempted) return '';
+  if (event.posterUrl || !event.title || event.posterLookupAttempted || event.type === 'movie') return '';
   event.posterLookupAttempted = true;
 
-  const ticketUrl = event.ticketLink.trim();
-  if (!/^https?:\/\//i.test(ticketUrl)) return '';
-  if (/\.(?:png|jpe?g|webp|gif)(?:\?|$)/i.test(ticketUrl)) return sanitizeImageUrl(ticketUrl);
+  if (event.ticketLink) {
+    const ticketUrl = event.ticketLink.trim();
+    if (/^https?:\/\//i.test(ticketUrl)) {
+      if (/\.(?:png|jpe?g|webp|gif)(?:\?|$)/i.test(ticketUrl)) return sanitizeImageUrl(ticketUrl);
+      const html = await fetchText(ticketUrl);
+      if (html) {
+        const document = new DOMParser().parseFromString(html, 'text/html');
+        const poster = extractPosterFromDocument(document);
+        if (poster) return poster;
+      }
+    }
+  }
 
-  const html = await fetchText(ticketUrl);
-  if (!html) return '';
-  const document = new DOMParser().parseFromString(html, 'text/html');
-  return extractPosterFromDocument(document);
+  return searchPosterByTitle(event.title);
 }
 
 async function hydratePosters() {
@@ -225,17 +319,19 @@ function extractArtists() {
 }
 
 function getDefaultVenues() {
-  return [
-    {name:'Allianz Parque',addr:'Av. Francisco Matarazzo, 1705 - Água Branca, São Paulo - SP'},
-    {name:'Audio',addr:'Av. Francisco Matarazzo, 694 - Barra Funda, São Paulo - SP'},
-    {name:'Autódromo de Interlagos',addr:'Av. Sen. Teotonio Vilela, 261 - Jardim Malia I, São Paulo - SP'},
-    {name:'Burning House',addr:'Av. Santa Marina, 247 - Água Branca, São Paulo - SP'},
-    {name:'Carioca Club',addr:'Rua Cardeal Arcoverde, 2899 - Pinheiros, São Paulo - SP'},
-    {name:'Cine Joia',addr:'Praça Carlos Gomes, 82 - Liberdade, São Paulo - SP'},
-    {name:'Espaço Unimed',addr:'R. Tagipuru, 795 - Barra Funda, São Paulo - SP'},
-    {name:'Tokio Marine Hall',addr:'R. Bragança Paulista, 1281 - Várzea de Baixo, São Paulo - SP'},
-    {name:'Vibra São Paulo',addr:'Av. das Nações Unidas, 17955 - Vila Almeida, São Paulo - SP'},
-  ];
+  return SHOW_VENUES.map(venue => ({...venue}));
+}
+
+function mergeVenues(storedVenues) {
+  const merged = [...storedVenues];
+  const names = new Set(merged.map(venue => String(venue.name || '').toLowerCase()));
+  getDefaultVenues().forEach(venue => {
+    if (!names.has(venue.name.toLowerCase())) {
+      merged.push(venue);
+      names.add(venue.name.toLowerCase());
+    }
+  });
+  return merged;
 }
 
 // ── GOOGLE CALENDAR API ──
@@ -629,18 +725,45 @@ function openSettings() {
   }
 }
 
-function openEventModal() {
+function openEventModal(eventId = null) {
   const modal = document.getElementById('event-modal');
   const form = document.getElementById('event-form');
   if (!modal || !form) return;
+  editingEventId = eventId;
   form.reset();
-  document.getElementById('event-poster-preview').style.display = 'none';
+  const existing = eventId ? events.find(item => item.id === eventId) : null;
+  const preview = document.getElementById('event-poster-preview');
+  const saveButton = document.getElementById('btn-save-event');
+  document.getElementById('event-modal-title').textContent = existing ? 'Editar evento' : 'Cadastrar evento';
+  if (saveButton) saveButton.textContent = existing ? 'Salvar alterações' : 'Salvar evento';
+
+  if (existing) {
+    document.getElementById('event-title').value = existing.title || '';
+    document.getElementById('event-date').value = existing.date || '';
+    document.getElementById('event-time').value = existing.times?.[0] || '';
+    document.getElementById('event-venue').value = existing.venue || '';
+    document.getElementById('event-ticket').value = existing.ticketLink || '';
+    document.getElementById('event-description').value = existing.desc || existing.description || '';
+    if (/^https?:\/\//i.test(existing.posterUrl || '')) {
+      document.getElementById('event-poster-url').value = existing.posterUrl;
+    }
+    if (preview && existing.posterUrl) {
+      preview.src = existing.posterUrl;
+      preview.style.display = 'block';
+    } else if (preview) {
+      preview.style.display = 'none';
+    }
+  } else if (preview) {
+    preview.style.display = 'none';
+  }
+
   modal.classList.remove('hidden');
   document.getElementById('event-title')?.focus();
 }
 
 function closeEventModal() {
   document.getElementById('event-modal')?.classList.add('hidden');
+  editingEventId = null;
 }
 
 function previewPosterUrl(event) {
@@ -678,13 +801,17 @@ async function saveManualEvent(event) {
   const posterInput = document.getElementById('event-poster-url')?.value.trim() || '';
 
   try {
-    const posterUrl = file ? await readImageFile(file) : sanitizeImageUrl(posterInput);
+    const existing = editingEventId ? events.find(item => item.id === editingEventId) : null;
+    const posterUrl = file
+      ? await readImageFile(file)
+      : sanitizeImageUrl(posterInput) || existing?.posterUrl || '';
     if (posterInput && !file && !posterUrl) {
       throw new Error('A URL do poster deve começar com http:// ou https://.');
     }
 
-    const newEvent = normalizeEvent({
-      id: `manual-${Date.now()}`,
+    const updatedEvent = normalizeEvent({
+      ...existing,
+      id: existing?.id || `manual-${Date.now()}`,
       title: document.getElementById('event-title').value.trim(),
       date: document.getElementById('event-date').value,
       times: [document.getElementById('event-time').value || '19:00'],
@@ -696,12 +823,16 @@ async function saveManualEvent(event) {
       platform: 'manual'
     });
 
-    events.unshift(newEvent);
+    if (existing) {
+      Object.assign(existing, updatedEvent);
+    } else {
+      events.unshift(updatedEvent);
+    }
     if (!saveEvents()) return;
     extractArtists();
     renderDashboard();
     closeEventModal();
-    chatMessage('bot', '✅ Evento cadastrado com poster!');
+    chatMessage('bot', existing ? '✅ Evento atualizado!' : '✅ Evento cadastrado com poster!');
   } catch (error) {
     chatMessage('bot', `❌ ${error.message}`);
   }
@@ -837,6 +968,7 @@ function createEventCard(ev) {
       ` : ''}
     </div>
     <div class="event-card-footer">
+      <button class="btn-small edit-action">✏️ Editar</button>
       <button class="btn-small delete-action">🗑️ Deletar</button>
     </div>
   `;
@@ -850,6 +982,7 @@ function createEventCard(ev) {
     }, {once: true});
   }
 
+  card.querySelector('.edit-action')?.addEventListener('click', () => openEventModal(ev.id));
   card.querySelector('.delete-action')?.addEventListener('click', () => deleteEvent(ev.id));
   
   return card;
