@@ -302,7 +302,9 @@ function normalizeEvent(event = {}) {
     posterLookupAttempted: event.posterLookupVersion === POSTER_LOOKUP_VERSION
       ? Boolean(event.posterLookupAttempted)
       : false,
-    type: event.type || detectEventType(event.title || '')
+    type: event.type === 'movie' || event.type === 'show'
+      ? event.type
+      : detectEventType(event.title || '')
   };
 }
 
@@ -813,6 +815,7 @@ function setupNavigation() {
   document.getElementById('btn-settings')?.addEventListener('click', openSettings);
   document.getElementById('btn-cancel-event')?.addEventListener('click', closeEventModal);
   document.getElementById('event-form')?.addEventListener('submit', saveManualEvent);
+  document.getElementById('event-type')?.addEventListener('change', updateEventTypeFields);
   document.getElementById('event-poster-url')?.addEventListener('input', previewPosterUrl);
   document.getElementById('event-poster-file')?.addEventListener('change', previewPosterFile);
   document.getElementById('event-modal')?.addEventListener('click', event => {
@@ -854,6 +857,7 @@ function openEventModal(eventId = null) {
 
   if (existing) {
     document.getElementById('event-title').value = existing.title || '';
+    document.getElementById('event-type').value = existing.type || detectEventType(existing.title || '');
     document.getElementById('event-date').value = existing.date || '';
     document.getElementById('event-time').value = existing.times?.[0] || '';
     document.getElementById('event-venue').value = existing.venue || '';
@@ -872,8 +876,15 @@ function openEventModal(eventId = null) {
     preview.style.display = 'none';
   }
 
+  updateEventTypeFields();
+
   modal.classList.remove('hidden');
   document.getElementById('event-title')?.focus();
+}
+
+function updateEventTypeFields() {
+  const type = document.getElementById('event-type')?.value;
+  document.getElementById('event-venue-field')?.classList.toggle('hidden', type === 'movie');
 }
 
 function closeEventModal() {
@@ -935,11 +946,13 @@ async function saveManualEvent(event) {
       title: document.getElementById('event-title').value.trim(),
       date: document.getElementById('event-date').value,
       times: [document.getElementById('event-time').value || '19:00'],
-      venue: document.getElementById('event-venue').value.trim(),
+      venue: document.getElementById('event-type').value === 'movie'
+        ? ''
+        : document.getElementById('event-venue').value.trim(),
       ticketLink: document.getElementById('event-ticket').value.trim(),
       posterUrl,
       desc: document.getElementById('event-description').value.trim(),
-      type: 'show',
+      type: document.getElementById('event-type').value,
       platform: 'manual'
     });
 
@@ -1052,11 +1065,13 @@ function renderEvents() {
 
 function createEventCard(ev) {
   const card = document.createElement('div');
-  card.className = 'event-card';
+  const isMovie = ev.type === 'movie';
+  card.className = `event-card ${isMovie ? 'event-card-movie' : 'event-card-show'}`;
   
   const times = Array.isArray(ev.times) ? ev.times : ['19:00'];
   const date = formatDate(ev.date);
   const posterUrl = sanitizeImageUrl(ev.posterUrl);
+  const venue = ev.venue || ev.venue_addr || 'Local não informado';
   
   card.innerHTML = `
     <div class="event-poster-wrap">
@@ -1068,10 +1083,12 @@ function createEventCard(ev) {
       <span class="event-date">${date}</span>
     </div>
     <div class="event-card-body">
-      <div class="event-row">
-        <span class="event-label">📍 Local</span>
-        <span class="event-value">${escapeHtml(ev.venue || 'Sem local')}</span>
-      </div>
+      ${!isMovie ? `
+        <div class="event-row">
+          <span class="event-label">📍 Local</span>
+          <span class="event-value">${escapeHtml(venue)}</span>
+        </div>
+      ` : ''}
       <div class="event-row">
         <span class="event-label">🕐 Horário</span>
         <div class="time-slots">

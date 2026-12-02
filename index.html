@@ -279,6 +279,29 @@ body.light-mode .nav-tab.active { color: var(--light-text); }
   height: fit-content;
 }
 
+.event-card-show {
+  border-color: rgba(0, 103, 79, .45);
+}
+
+.event-card.event-card-show:hover {
+  border-color: #00674F;
+  box-shadow: 0 8px 24px rgba(0, 103, 79, .2);
+}
+
+.event-card-show .event-card-header::before {
+  background: #00674F;
+}
+
+.event-card-show .event-date {
+  background: rgba(0, 103, 79, .16);
+  border-color: rgba(0, 103, 79, .5);
+  color: #8be0c8;
+}
+
+.event-card-show .event-poster-placeholder {
+  background: linear-gradient(135deg, rgba(0, 103, 79, .3), rgba(105, 117, 101, .2));
+}
+
 .event-card:hover {
   border-color: rgba(162,123,92,.35);
   box-shadow: 0 8px 24px rgba(162,123,92,.15);
@@ -756,6 +779,7 @@ body.light-mode .nav-tab.active { color: var(--light-text); }
 .event-form h2 { color: var(--sand); margin-bottom: 4px; }
 .event-form label { color: var(--sdk); font-size: 12px; font-weight: 600; }
 .event-form input,
+.event-form select,
 .event-form textarea {
   width: 100%;
   margin-top: 5px;
@@ -768,6 +792,7 @@ body.light-mode .nav-tab.active { color: var(--light-text); }
 }
 .event-form textarea { min-height: 76px; resize: vertical; }
 .event-form input:focus,
+.event-form select:focus,
 .event-form textarea:focus { outline: none; border-color: var(--brown); }
 .event-form-actions { display: flex; gap: 8px; justify-content: flex-end; margin-top: 4px; }
 .poster-preview { max-height: 180px; width: 100%; object-fit: cover; border-radius: 8px; display: none; }
@@ -969,9 +994,15 @@ body.light-mode .nav-tab.active { color: var(--light-text); }
     <form class="event-form" id="event-form">
       <h2 id="event-modal-title">Cadastrar evento</h2>
       <label>Nome do evento *<input id="event-title" required maxlength="160" placeholder="Ex.: The Smile em São Paulo"></label>
+      <label>Tipo do evento *
+        <select id="event-type" required>
+          <option value="show">Show</option>
+          <option value="movie">Filme</option>
+        </select>
+      </label>
       <label>Data *<input id="event-date" type="date" required></label>
       <label>Horário<input id="event-time" type="time"></label>
-      <label>Local<input id="event-venue" maxlength="160" placeholder="Ex.: Audio Club"></label>
+      <label id="event-venue-field">Local<input id="event-venue" maxlength="160" placeholder="Ex.: Audio Club"></label>
       <label>Link dos ingressos<input id="event-ticket" type="url" placeholder="https://..."></label>
       <label>URL do poster<input id="event-poster-url" type="url" placeholder="https://site.com/poster.jpg"></label>
       <label>Ou selecione uma imagem<input id="event-poster-file" type="file" accept="image/png,image/jpeg,image/webp,image/gif"></label>
