@@ -55,14 +55,19 @@ window.addEventListener('DOMContentLoaded', async () => {
 
 // ── DATA MANAGEMENT ──
 function loadData() {
-  // Load events
-  try {
-    const saved = localStorage.getItem('eventbot_events');
-    events = saved ? JSON.parse(saved) : [];
-  } catch (e) {
-    console.error('Erro ao carregar eventos:', e);
-    events = [];
-  }
+  const currentEvents = readEventArray('eventbot_events');
+  const legacyEvents = readEventArray('eb_hist');
+  const merged = [...currentEvents, ...legacyEvents].map(normalizeEvent);
+  const seen = new Set();
+  events = merged.filter(event => {
+    const key = event.id || `${event.title}|${event.date}`;
+    if (seen.has(key)) return false;
+    seen.add(key);
+    return true;
+  });
+
+  // Migra o histórico antigo para a coleção usada pelo dashboard.
+  if (events.length && events.length !== currentEvents.length) saveEvents();
   
   // Load venues
   try {
@@ -78,11 +83,58 @@ function loadData() {
   console.log(`📊 Dados carregados: ${events.length} eventos, ${venues.length} locais`);
 }
 
+function readEventArray(storageKey) {
+  try {
+    const value = JSON.parse(localStorage.getItem(storageKey) || '[]');
+    return Array.isArray(value) ? value : [];
+  } catch (error) {
+    console.warn(`Não foi possível ler ${storageKey}:`, error.message);
+    return [];
+  }
+}
+
+function isSafeImageUrl(value) {
+  if (typeof value !== 'string' || !value.trim()) return false;
+  return /^https?:\/\//i.test(value) || /^data:image\/(png|jpe?g|webp|gif);base64,/i.test(value);
+}
+
+function sanitizeImageUrl(value) {
+  return isSafeImageUrl(value) ? value.trim() : '';
+}
+
+function findImageUrl(text) {
+  if (typeof text !== 'string') return '';
+  const match = text.match(/https?:\/\/[^\s<>"')]+\.(?:png|jpe?g|webp|gif)(?:\?[^\s<>"')]*)?/i);
+  return sanitizeImageUrl(match?.[0] || '');
+}
+
+function normalizeEvent(event = {}) {
+  const posterUrl = sanitizeImageUrl(
+    event.posterUrl || event.poster || event.imageUrl || event.image || event.cover ||
+    findImageUrl(event.desc || event.description || '')
+  );
+
+  return {
+    ...event,
+    id: event.id || `event-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
+    title: String(event.title || 'Sem título').trim(),
+    date: event.date || new Date().toISOString().slice(0, 10),
+    times: Array.isArray(event.times) && event.times.length ? event.times : ['19:00'],
+    venue: String(event.venue || event.venue_name || '').trim(),
+    ticketLink: String(event.ticketLink || event.ticket_link || '').trim(),
+    posterUrl,
+    type: event.type || detectEventType(event.title || '')
+  };
+}
+
 function saveEvents() {
   try {
     localStorage.setItem('eventbot_events', JSON.stringify(events));
+    return true;
   } catch (e) {
     console.error('Erro ao salvar eventos:', e);
+    chatMessage('bot', '❌ Não foi possível salvar os eventos neste navegador.');
+    return false;
   }
 }
 
@@ -335,19 +387,24 @@ async function syncCalendarEvents() {
 function convertCalendarEvent(calEvent) {
   const startDate = calEvent.start?.dateTime || calEvent.start?.date;
   const date = startDate ? new Date(startDate) : new Date();
+  const description = calEvent.description || '';
+  const attachment = (calEvent.attachments || []).find(item =>
+    isSafeImageUrl(item.fileUrl) || isSafeImageUrl(item.iconLink)
+  );
   
-  return {
+  return normalizeEvent({
     id: calEvent.id,
     title: calEvent.summary || 'Sem título',
     date: date.toISOString().split('T')[0],
     times: [date.toTimeString().slice(0, 5)],
     venue: extractVenue(calEvent.location || calEvent.description || ''),
     venue_addr: calEvent.location || '',
-    ticketLink: extractLink(calEvent.description || ''),
-    desc: calEvent.description || '',
+    ticketLink: extractLink(description),
+    desc: description,
+    posterUrl: attachment?.fileUrl || attachment?.iconLink || findImageUrl(description),
     type: detectEventType(calEvent.summary || ''),
     platform: 'google-calendar',
-  };
+  });
 }
 
 function extractVenue(text) {
@@ -466,6 +523,14 @@ function setupNavigation() {
   document.getElementById('btn-theme')?.addEventListener('click', toggleTheme);
   document.getElementById('btn-google-login')?.addEventListener('click', handleLoginClick);
   document.getElementById('btn-settings')?.addEventListener('click', openSettings);
+  document.getElementById('btn-add-event')?.addEventListener('click', openEventModal);
+  document.getElementById('btn-cancel-event')?.addEventListener('click', closeEventModal);
+  document.getElementById('event-form')?.addEventListener('submit', saveManualEvent);
+  document.getElementById('event-poster-url')?.addEventListener('input', previewPosterUrl);
+  document.getElementById('event-poster-file')?.addEventListener('change', previewPosterFile);
+  document.getElementById('event-modal')?.addEventListener('click', event => {
+    if (event.target.id === 'event-modal') closeEventModal();
+  });
 }
 
 function openSettings() {
@@ -485,6 +550,84 @@ function openSettings() {
     window.setTimeout(() => window.location.reload(), 400);
   } catch (error) {
     chatMessage('bot', `❌ Não foi possível salvar a configuração: ${error.message}`);
+  }
+}
+
+function openEventModal() {
+  const modal = document.getElementById('event-modal');
+  const form = document.getElementById('event-form');
+  if (!modal || !form) return;
+  form.reset();
+  document.getElementById('event-poster-preview').style.display = 'none';
+  modal.classList.remove('hidden');
+  document.getElementById('event-title')?.focus();
+}
+
+function closeEventModal() {
+  document.getElementById('event-modal')?.classList.add('hidden');
+}
+
+function previewPosterUrl(event) {
+  const url = sanitizeImageUrl(event.target.value);
+  const preview = document.getElementById('event-poster-preview');
+  if (!preview) return;
+  preview.src = url;
+  preview.style.display = url ? 'block' : 'none';
+}
+
+function previewPosterFile(event) {
+  const file = event.target.files?.[0];
+  const preview = document.getElementById('event-poster-preview');
+  if (!file || !preview || !file.type.startsWith('image/')) return;
+  preview.src = URL.createObjectURL(file);
+  preview.style.display = 'block';
+}
+
+function readImageFile(file) {
+  if (!file) return Promise.resolve('');
+  if (!file.type.startsWith('image/')) throw new Error('Selecione um arquivo de imagem.');
+  if (file.size > 3 * 1024 * 1024) throw new Error('O poster deve ter no máximo 3 MB.');
+
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(sanitizeImageUrl(reader.result));
+    reader.onerror = () => reject(new Error('Não foi possível ler o poster.'));
+    reader.readAsDataURL(file);
+  });
+}
+
+async function saveManualEvent(event) {
+  event.preventDefault();
+  const file = document.getElementById('event-poster-file')?.files?.[0];
+  const posterInput = document.getElementById('event-poster-url')?.value.trim() || '';
+
+  try {
+    const posterUrl = file ? await readImageFile(file) : sanitizeImageUrl(posterInput);
+    if (posterInput && !file && !posterUrl) {
+      throw new Error('A URL do poster deve começar com http:// ou https://.');
+    }
+
+    const newEvent = normalizeEvent({
+      id: `manual-${Date.now()}`,
+      title: document.getElementById('event-title').value.trim(),
+      date: document.getElementById('event-date').value,
+      times: [document.getElementById('event-time').value || '19:00'],
+      venue: document.getElementById('event-venue').value.trim(),
+      ticketLink: document.getElementById('event-ticket').value.trim(),
+      posterUrl,
+      desc: document.getElementById('event-description').value.trim(),
+      type: 'show',
+      platform: 'manual'
+    });
+
+    events.unshift(newEvent);
+    if (!saveEvents()) return;
+    extractArtists();
+    renderDashboard();
+    closeEventModal();
+    chatMessage('bot', '✅ Evento cadastrado com poster!');
+  } catch (error) {
+    chatMessage('bot', `❌ ${error.message}`);
   }
 }
 
@@ -584,8 +727,13 @@ function createEventCard(ev) {
   
   const times = Array.isArray(ev.times) ? ev.times : ['19:00'];
   const date = formatDate(ev.date);
+  const posterUrl = sanitizeImageUrl(ev.posterUrl);
   
   card.innerHTML = `
+    <div class="event-poster-wrap">
+      ${posterUrl ? '<img class="event-poster" alt="Poster do evento">' : ''}
+      <div class="event-poster-placeholder" ${posterUrl ? 'style="display:none"' : ''}>🎵</div>
+    </div>
     <div class="event-card-header">
       <div class="event-title">${escapeHtml(ev.title || 'Sem título')}</div>
       <span class="event-date">${date}</span>
@@ -613,11 +761,43 @@ function createEventCard(ev) {
       ` : ''}
     </div>
     <div class="event-card-footer">
-      <button class="btn-small" onclick="deleteEvent('${escapeHtml(ev.id || ev.date)}')">🗑️ Deletar</button>
+      <button class="btn-small poster-action">🖼️ ${posterUrl ? 'Trocar poster' : 'Adicionar poster'}</button>
+      <button class="btn-small delete-action">🗑️ Deletar</button>
     </div>
   `;
+
+  if (posterUrl) {
+    const poster = card.querySelector('.event-poster');
+    poster.src = posterUrl;
+    poster.addEventListener('error', () => {
+      poster.remove();
+      card.querySelector('.event-poster-placeholder').style.display = 'flex';
+    }, {once: true});
+  }
+
+  card.querySelector('.poster-action')?.addEventListener('click', () => setPosterForEvent(ev.id));
+  card.querySelector('.delete-action')?.addEventListener('click', () => deleteEvent(ev.id));
   
   return card;
+}
+
+function setPosterForEvent(eventId) {
+  const event = events.find(item => item.id === eventId);
+  if (!event) return;
+
+  const value = window.prompt('Cole a URL do poster (https://...):', event.posterUrl || '');
+  if (value === null) return;
+
+  const posterUrl = sanitizeImageUrl(value.trim());
+  if (!posterUrl) {
+    chatMessage('bot', '❌ Informe uma URL http:// ou https:// válida.');
+    return;
+  }
+
+  event.posterUrl = posterUrl;
+  saveEvents();
+  renderDashboard();
+  chatMessage('bot', '✅ Poster atualizado!');
 }
 
 function renderVenues() {

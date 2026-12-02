@@ -213,6 +213,8 @@ body.light-mode .nav-tab.active { color: var(--light-text); }
   margin-bottom: 16px;
 }
 
+.section-header .btn-top { margin-left: auto; }
+
 .section-title {
   font-family: 'Google Sans Display', sans-serif;
   font-size: 20px;
@@ -288,6 +290,24 @@ body.light-mode .nav-tab.active { color: var(--light-text); }
   border-bottom: 1px solid rgba(162,123,92,.1);
   position: relative;
   overflow: hidden;
+}
+
+.event-poster {
+  width: 100%;
+  aspect-ratio: 16 / 9;
+  object-fit: cover;
+  display: block;
+  background: linear-gradient(135deg, rgba(162,123,92,.25), rgba(105,117,101,.25));
+}
+
+.event-poster-placeholder {
+  aspect-ratio: 16 / 9;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--sdk);
+  font-size: 42px;
+  background: linear-gradient(135deg, rgba(162,123,92,.18), rgba(105,117,101,.18));
 }
 
 .event-card-header::before {
@@ -732,6 +752,26 @@ body.light-mode .nav-tab.active { color: var(--light-text); }
   animation: modalSlide .3s ease;
 }
 
+.event-form { display: grid; gap: 12px; min-width: min(420px, 78vw); }
+.event-form h2 { color: var(--sand); margin-bottom: 4px; }
+.event-form label { color: var(--sdk); font-size: 12px; font-weight: 600; }
+.event-form input,
+.event-form textarea {
+  width: 100%;
+  margin-top: 5px;
+  padding: 10px 12px;
+  border: 1px solid rgba(162,123,92,.25);
+  border-radius: 8px;
+  background: rgba(162,123,92,.08);
+  color: var(--sand);
+  font: inherit;
+}
+.event-form textarea { min-height: 76px; resize: vertical; }
+.event-form input:focus,
+.event-form textarea:focus { outline: none; border-color: var(--brown); }
+.event-form-actions { display: flex; gap: 8px; justify-content: flex-end; margin-top: 4px; }
+.poster-preview { max-height: 180px; width: 100%; object-fit: cover; border-radius: 8px; display: none; }
+
 @keyframes modalSlide {
   from {
     opacity: 0;
@@ -853,6 +893,7 @@ body.light-mode .nav-tab.active { color: var(--light-text); }
         <div class="section-header">
           <span class="section-icon">🎵</span>
           <span class="section-title">Eventos Cadastrados</span>
+          <button class="btn-top" id="btn-add-event">＋ Cadastrar evento</button>
         </div>
         
         <!-- FILTERS BAR -->
@@ -923,11 +964,32 @@ body.light-mode .nav-tab.active { color: var(--light-text); }
   <div class="resize-handle" id="resize-handle"></div>
 </div>
 
+<div class="modal hidden" id="event-modal" role="dialog" aria-modal="true" aria-labelledby="event-modal-title">
+  <div class="modal-content">
+    <form class="event-form" id="event-form">
+      <h2 id="event-modal-title">Cadastrar evento</h2>
+      <label>Nome do evento *<input id="event-title" required maxlength="160" placeholder="Ex.: The Smile em São Paulo"></label>
+      <label>Data *<input id="event-date" type="date" required></label>
+      <label>Horário<input id="event-time" type="time"></label>
+      <label>Local<input id="event-venue" maxlength="160" placeholder="Ex.: Audio Club"></label>
+      <label>Link dos ingressos<input id="event-ticket" type="url" placeholder="https://..."></label>
+      <label>URL do poster<input id="event-poster-url" type="url" placeholder="https://site.com/poster.jpg"></label>
+      <label>Ou selecione uma imagem<input id="event-poster-file" type="file" accept="image/png,image/jpeg,image/webp,image/gif"></label>
+      <img class="poster-preview" id="event-poster-preview" alt="Prévia do poster">
+      <label>Descrição<textarea id="event-description" maxlength="1000" placeholder="Observações do evento"></textarea></label>
+      <div class="event-form-actions">
+        <button type="button" class="btn-small" id="btn-cancel-event">Cancelar</button>
+        <button type="submit" class="btn-small">Salvar evento</button>
+      </div>
+    </form>
+  </div>
+</div>
+
 <!-- HIDDEN: Original chat and modals will be kept in DOM but hidden -->
 <div id="modals-container"></div>
 <div id="original-app" class="hidden"></div>
 
-<script src="app-dashboard.js?v=oauth-rest-1"></script>
+<script src="app-dashboard.js?v=poster-1"></script>
 
 </body>
 </html>
