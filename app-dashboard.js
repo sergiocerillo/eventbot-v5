@@ -43,6 +43,7 @@ window.addEventListener('DOMContentLoaded', async () => {
   setupChatbot();
   setupFilterButtons();
   renderDashboard();
+  void hydratePosters();
   
   // Initialize Google API
   await initGoogleAPI();
@@ -108,6 +109,81 @@ function findImageUrl(text) {
   return sanitizeImageUrl(match?.[0] || '');
 }
 
+function extractPosterFromDocument(document) {
+  const selectors = [
+    'meta[property="og:image"]',
+    'meta[property="og:image:url"]',
+    'meta[name="twitter:image"]',
+    'link[rel="image_src"]'
+  ];
+
+  for (const selector of selectors) {
+    const element = document.querySelector(selector);
+    const value = element?.content || element?.href || '';
+    if (isSafeImageUrl(value)) return value.trim();
+  }
+
+  for (const script of document.querySelectorAll('script[type="application/ld+json"]')) {
+    try {
+      const data = JSON.parse(script.textContent || 'null');
+      const candidates = Array.isArray(data) ? data : [data, ...(data?.['@graph'] || [])];
+      for (const item of candidates) {
+        const image = typeof item?.image === 'string' ? item.image : item?.image?.url;
+        if (isSafeImageUrl(image)) return image.trim();
+      }
+    } catch (error) {
+      // Algumas páginas publicam JSON-LD incompleto; os metadados continuam válidos.
+    }
+  }
+
+  return '';
+}
+
+async function fetchText(url) {
+  try {
+    const response = await fetch(url, {mode: 'cors', signal: AbortSignal.timeout(8000)});
+    if (response.ok) return response.text();
+  } catch (error) {
+    // Muitos sites bloqueiam leitura cross-origin; nesse caso o placeholder é mantido.
+  }
+
+  return '';
+}
+
+async function discoverPoster(event) {
+  if (event.posterUrl || !event.ticketLink || event.posterLookupAttempted) return '';
+  event.posterLookupAttempted = true;
+
+  const ticketUrl = event.ticketLink.trim();
+  if (!/^https?:\/\//i.test(ticketUrl)) return '';
+  if (/\.(?:png|jpe?g|webp|gif)(?:\?|$)/i.test(ticketUrl)) return sanitizeImageUrl(ticketUrl);
+
+  const html = await fetchText(ticketUrl);
+  if (!html) return '';
+  const document = new DOMParser().parseFromString(html, 'text/html');
+  return extractPosterFromDocument(document);
+}
+
+async function hydratePosters() {
+  const pending = events
+    .filter(event => !event.posterUrl && event.ticketLink && !event.posterLookupAttempted)
+    .slice(0, 8);
+  if (!pending.length) return;
+
+  const results = await Promise.all(pending.map(async event => ({
+    event,
+    posterUrl: await discoverPoster(event)
+  })));
+  const found = results.filter(result => result.posterUrl);
+
+  if (found.length || results.length) {
+    found.forEach(({event, posterUrl}) => { event.posterUrl = posterUrl; });
+    saveEvents();
+    renderDashboard();
+    if (found.length) chatMessage('bot', `🖼️ ${found.length} poster${found.length === 1 ? '' : 's'} encontrado${found.length === 1 ? '' : 's'} automaticamente.`);
+  }
+}
+
 function normalizeEvent(event = {}) {
   const posterUrl = sanitizeImageUrl(
     event.posterUrl || event.poster || event.imageUrl || event.image || event.cover ||
@@ -121,7 +197,7 @@ function normalizeEvent(event = {}) {
     date: event.date || new Date().toISOString().slice(0, 10),
     times: Array.isArray(event.times) && event.times.length ? event.times : ['19:00'],
     venue: String(event.venue || event.venue_name || '').trim(),
-    ticketLink: String(event.ticketLink || event.ticket_link || '').trim(),
+    ticketLink: String(event.ticketLink || event.ticket_link || event.url || event.link || '').trim(),
     posterUrl,
     type: event.type || detectEventType(event.title || '')
   };
@@ -376,6 +452,7 @@ async function syncCalendarEvents() {
     saveEvents();
     extractArtists();
     renderDashboard();
+    void hydratePosters();
     
     chatMessage('bot', `✅ ${addedCount} novos eventos adicionados!`);
   } catch (error) {
@@ -760,7 +837,6 @@ function createEventCard(ev) {
       ` : ''}
     </div>
     <div class="event-card-footer">
-      <button class="btn-small poster-action">🖼️ ${posterUrl ? 'Trocar poster' : 'Adicionar poster'}</button>
       <button class="btn-small delete-action">🗑️ Deletar</button>
     </div>
   `;
@@ -774,29 +850,9 @@ function createEventCard(ev) {
     }, {once: true});
   }
 
-  card.querySelector('.poster-action')?.addEventListener('click', () => setPosterForEvent(ev.id));
   card.querySelector('.delete-action')?.addEventListener('click', () => deleteEvent(ev.id));
   
   return card;
-}
-
-function setPosterForEvent(eventId) {
-  const event = events.find(item => item.id === eventId);
-  if (!event) return;
-
-  const value = window.prompt('Cole a URL do poster (https://...):', event.posterUrl || '');
-  if (value === null) return;
-
-  const posterUrl = sanitizeImageUrl(value.trim());
-  if (!posterUrl) {
-    chatMessage('bot', '❌ Informe uma URL http:// ou https:// válida.');
-    return;
-  }
-
-  event.posterUrl = posterUrl;
-  saveEvents();
-  renderDashboard();
-  chatMessage('bot', '✅ Poster atualizado!');
 }
 
 function renderVenues() {
