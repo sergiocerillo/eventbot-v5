@@ -114,8 +114,8 @@ async function initGoogleAPI() {
   console.log('🔄 Carregando Google APIs...');
 
   if (!cfg.clientId || !cfg.apiKey || !cfg.calendarId) {
-    updateLoginButton('error');
-    chatMessage('bot', 'ℹ️ Google Calendar não configurado. Use Configurações para informar as credenciais.');
+    updateLoginButton('configure');
+    chatMessage('bot', 'ℹ️ Google Calendar não configurado. Clique em “Configurar Google” para informar as credenciais.');
     return;
   }
 
@@ -199,10 +199,21 @@ function updateLoginButton(state) {
       btn.disabled = true;
       btn.style.opacity = '0.5';
       break;
+    case 'configure':
+      btn.textContent = '⚙️ Configurar Google';
+      btn.disabled = false;
+      btn.style.opacity = '1';
+      btn.style.background = '';
+      break;
   }
 }
 
 function handleLoginClick() {
+  if (!cfg.clientId || !cfg.apiKey || !cfg.calendarId) {
+    openSettings();
+    return;
+  }
+
   if (!gapiInited || !gisInited) {
     chatMessage('bot', '⚠️ Google API ainda não está pronto. Aguarde alguns segundos.');
     return;
