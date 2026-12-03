@@ -1192,6 +1192,13 @@ async function searchMoviesForEvent() {
   try {
     const sources = await fetchSourceCandidates(INGRESSO_MOVIES_URL);
     const movies = [];
+    const movieKeys = new Set();
+    const addMovie = movie => {
+      const key = String(movie.title || '').trim().toLowerCase();
+      if (!key || movieKeys.has(key)) return;
+      movieKeys.add(key);
+      movies.push(movie);
+    };
 
     for (const html of sources) {
       const sourceDocument = new DOMParser().parseFromString(html, 'text/html');
@@ -1201,7 +1208,7 @@ async function searchMoviesForEvent() {
           const movie = listItem?.item;
           if (!movie || movie['@type'] !== 'Movie' || !movie.name) return;
           const slug = String(movie.image || '').match(/\/movie\/([^/]+)\//)?.[1];
-          movies.push({
+          addMovie({
             type: 'movie',
             title: movie.name.substring(0, 200),
             date: /^\d{4}-\d{2}-\d{2}$/.test(movie.dateCreated || '') ? movie.dateCreated : '',
@@ -1217,7 +1224,26 @@ async function searchMoviesForEvent() {
           const titleElement = item.querySelector('h1, h2, h3, h4, a[title], [class*="title"], [class*="name"]');
           const title = titleElement?.getAttribute('title') || titleElement?.textContent.trim() || '';
           const link = item.querySelector('a')?.href || INGRESSO_MOVIES_URL;
-          if (title) movies.push({type: 'movie', title: title.substring(0, 200), ticketLink: link, sourceUrl: INGRESSO_MOVIES_URL});
+          if (title) addMovie({type: 'movie', title: title.substring(0, 200), ticketLink: link, sourceUrl: INGRESSO_MOVIES_URL});
+        });
+      }
+
+      sourceDocument.querySelectorAll('a[href*="/filme/"]').forEach(link => {
+        const title = link.getAttribute('title') || link.textContent.trim();
+        const href = link.href || '';
+        if (title && title.length > 2) {
+          addMovie({type: 'movie', title: title.substring(0, 200), ticketLink: href, sourceUrl: INGRESSO_MOVIES_URL});
+        }
+      });
+
+      for (const match of html.matchAll(/(?:https?:\/\/www\.ingresso\.com)?\/filme\/([a-z0-9][a-z0-9-]+)/gi)) {
+        const slug = match[1];
+        const title = slug.replace(/-/g, ' ').replace(/\b\w/g, letter => letter.toUpperCase());
+        addMovie({
+          type: 'movie',
+          title,
+          ticketLink: `https://www.ingresso.com/filme/${slug}`,
+          sourceUrl: INGRESSO_MOVIES_URL
         });
       }
       if (movies.length) break;
