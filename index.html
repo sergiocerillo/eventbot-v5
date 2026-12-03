@@ -414,6 +414,45 @@ body.light-mode .nav-tab.active { color: var(--light-text); }
   gap: 12px;
 }
 
+.venue-form {
+  display: grid;
+  gap: 10px;
+  margin-bottom: 16px;
+  padding: 16px;
+  background: rgba(162,123,92,.06);
+  border: 1px solid rgba(162,123,92,.15);
+  border-radius: var(--rsm);
+}
+
+.venue-form-fields {
+  display: grid;
+  grid-template-columns: 1fr 1.5fr auto;
+  gap: 10px;
+  align-items: end;
+}
+
+.venue-form label {
+  color: var(--sdk);
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.venue-form input {
+  width: 100%;
+  margin-top: 5px;
+  padding: 10px 12px;
+  border: 1px solid rgba(162,123,92,.25);
+  border-radius: 8px;
+  background: rgba(162,123,92,.08);
+  color: var(--sand);
+  font: inherit;
+}
+
+.venue-form input:focus {
+  outline: none;
+  border-color: var(--brown);
+}
+
 .venue-card {
   background: var(--dark2);
   border: 1px solid rgba(162,123,92,.15);
@@ -825,6 +864,10 @@ body.light-mode .nav-tab.active { color: var(--light-text); }
   .venues-grid {
     grid-template-columns: 1fr;
   }
+
+  .venue-form-fields {
+    grid-template-columns: 1fr;
+  }
   
   .artists-grid {
     grid-template-columns: repeat(3, 1fr);
@@ -919,6 +962,13 @@ body.light-mode .nav-tab.active { color: var(--light-text); }
           <span class="section-icon">📍</span>
           <span class="section-title">Locais de Eventos</span>
         </div>
+        <form class="venue-form" id="venue-form">
+          <div class="venue-form-fields">
+            <label>Nome da casa *<input id="venue-name" required maxlength="160" placeholder="Ex.: Audio"></label>
+            <label>Endereço *<input id="venue-address" required maxlength="240" placeholder="Ex.: Av. Francisco Matarazzo, 694 - Barra Funda"></label>
+            <button type="submit" class="filter-btn">＋ Adicionar local</button>
+          </div>
+        </form>
         <div class="venues-grid" id="venues-grid">
           <!-- Venues will be rendered here -->
         </div>

@@ -900,6 +900,7 @@ function setupNavigation() {
   document.getElementById('btn-settings')?.addEventListener('click', openSettings);
   document.getElementById('btn-cancel-event')?.addEventListener('click', closeEventModal);
   document.getElementById('event-form')?.addEventListener('submit', saveManualEvent);
+  document.getElementById('venue-form')?.addEventListener('submit', saveVenue);
   document.getElementById('event-type')?.addEventListener('change', updateEventTypeFields);
   document.getElementById('event-poster-url')?.addEventListener('input', previewPosterUrl);
   document.getElementById('event-poster-file')?.addEventListener('change', previewPosterFile);
@@ -1232,6 +1233,37 @@ function getEventVenueName(event) {
   }
 
   return 'Local não informado';
+}
+
+function saveVenue(event) {
+  event.preventDefault();
+  const nameInput = document.getElementById('venue-name');
+  const addressInput = document.getElementById('venue-address');
+  const name = nameInput?.value.trim() || '';
+  const addr = addressInput?.value.trim() || '';
+
+  if (!name || !addr) {
+    chatMessage('bot', '❌ Informe o nome e o endereço da casa de show.');
+    return;
+  }
+
+  if (venues.some(venue => String(venue.name || '').trim().toLowerCase() === name.toLowerCase())) {
+    chatMessage('bot', '⚠️ Essa casa de show já está cadastrada.');
+    nameInput?.focus();
+    return;
+  }
+
+  venues.unshift({name, addr});
+  try {
+    localStorage.setItem('eventbot_venues', JSON.stringify(venues));
+    populateVenueSelect();
+    renderVenues();
+    document.getElementById('venue-form')?.reset();
+    chatMessage('bot', `✅ Local "${name}" cadastrado com sucesso.`);
+  } catch (error) {
+    venues.shift();
+    chatMessage('bot', `❌ Não foi possível salvar o local: ${error.message}`);
+  }
 }
 
 function renderVenues() {
