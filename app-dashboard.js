@@ -1075,9 +1075,7 @@ function createEventCard(ev) {
   const times = Array.isArray(ev.times) ? ev.times : ['19:00'];
   const date = formatDate(ev.date);
   const posterUrl = sanitizeImageUrl(ev.posterUrl);
-  const venue = ev.venue && ev.venue !== 'Local não especificado'
-    ? ev.venue
-    : ev.venue_addr || 'Local não informado';
+  const venue = getEventVenueName(ev);
   
   card.innerHTML = `
     <div class="event-poster-wrap">
@@ -1131,6 +1129,27 @@ function createEventCard(ev) {
   card.querySelector('.delete-action')?.addEventListener('click', () => deleteEvent(ev.id));
   
   return card;
+}
+
+function getEventVenueName(event) {
+  const directName = String(event.venue || event.venue_name || '').trim();
+  if (directName && directName !== 'Local não especificado') {
+    const addressMatch = venues.find(venue =>
+      String(venue.addr || '').toLowerCase() === directName.toLowerCase()
+    );
+    return addressMatch?.name || directName;
+  }
+
+  const address = String(event.venue_addr || event.location || '').trim().toLowerCase();
+  if (address) {
+    const addressMatch = venues.find(venue => {
+      const knownAddress = String(venue.addr || '').toLowerCase();
+      return knownAddress && (address === knownAddress || address.includes(knownAddress) || knownAddress.includes(address));
+    });
+    if (addressMatch) return addressMatch.name;
+  }
+
+  return 'Local não informado';
 }
 
 function renderVenues() {
