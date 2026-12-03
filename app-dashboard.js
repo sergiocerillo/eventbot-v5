@@ -12,6 +12,9 @@ let currentTab = 'home';
 let currentFilter = 'all';
 let currentVenueFilter = null;
 let currentArtistFilter = null;
+let currentSearchQuery = '';
+let currentSyncFilter = 'all';
+let lastFocusedElement = null;
 
 // Google API State
 let gisInited = false;
@@ -101,10 +104,6 @@ window.addEventListener('DOMContentLoaded', async () => {
   // Initialize Google API
   await initGoogleAPI();
   
-  // Welcome message
-  setTimeout(() => {
-    chatMessage('bot', '👋 Bem-vindo ao EventBot! Digite "ajuda" para ver os comandos disponíveis.');
-  }, 500);
 });
 
 // ── DATA MANAGEMENT ──
@@ -510,25 +509,36 @@ function loadScript(src) {
 function updateLoginButton(state, detail = '') {
   const btn = document.getElementById('btn-google-login');
   if (!btn) return;
+  const statusText = document.getElementById('status-text');
+  const statusDot = document.querySelector('.status-pill .sdot');
+
+  const setStatus = (label, connected = false) => {
+    if (statusText) statusText.textContent = label;
+    statusDot?.classList.toggle('on', connected);
+  };
   
   switch (state) {
     case 'loading':
+      setStatus('Conectando…');
       btn.textContent = '⏳ Carregando...';
       btn.disabled = true;
       btn.style.opacity = '0.6';
       break;
     case 'ready':
+      setStatus('Pronto');
       btn.textContent = '🔐 Login Google';
       btn.disabled = false;
       btn.style.opacity = '1';
       btn.style.background = '';
       break;
     case 'connected':
+      setStatus('Google conectado', true);
       btn.textContent = '✓ Conectado';
       btn.disabled = false;
       btn.style.background = 'linear-gradient(135deg, #4CAF50, #45a049)';
       break;
     case 'error':
+      setStatus('Verificar configuração');
       btn.textContent = '🔄 Tentar login novamente';
       btn.disabled = false;
       btn.title = detail || 'Não foi possível preparar o login';
@@ -536,6 +546,7 @@ function updateLoginButton(state, detail = '') {
       btn.style.background = '';
       break;
     case 'configure':
+      setStatus('Configuração necessária');
       btn.textContent = '⚙️ Configurar Google';
       btn.disabled = false;
       btn.style.opacity = '1';
@@ -765,6 +776,36 @@ async function reconcileLocalEvents() {
   }
 }
 
+async function syncPendingEvents() {
+  const button = document.getElementById('btn-sync-pending');
+  if (!accessToken) {
+    chatMessage('bot', '🔐 Faça login no Google antes de sincronizar os pendentes.');
+    return;
+  }
+  const pendingCount = events.filter(event => !event.calendarEventId).length;
+  if (!pendingCount) {
+    chatMessage('bot', '✅ Não há eventos pendentes para sincronizar.');
+    return;
+  }
+
+  if (button) {
+    button.disabled = true;
+    button.textContent = '⏳ Sincronizando...';
+  }
+  try {
+    await reconcileLocalEvents();
+    const remaining = events.filter(event => !event.calendarEventId).length;
+    chatMessage('bot', remaining
+      ? `⚠️ ${remaining} evento${remaining === 1 ? '' : 's'} ainda aguardando sincronização.`
+      : `✅ ${pendingCount} evento${pendingCount === 1 ? '' : 's'} sincronizado${pendingCount === 1 ? '' : 's'}.`);
+  } finally {
+    if (button) {
+      button.disabled = false;
+      button.textContent = '☁️ Sincronizar pendentes';
+    }
+  }
+}
+
 function convertCalendarEvent(calEvent) {
   const startDate = calEvent.start?.dateTime || calEvent.start?.date;
   const date = startDate ? new Date(startDate) : new Date();
@@ -831,26 +872,28 @@ function toggleTheme() {
 
 // ── FILTERS ──
 function setupFilterButtons() {
-  const filterBtns = document.querySelectorAll('.filter-btn');
+  const filterBtns = document.querySelectorAll('#event-filters [data-filter]');
   filterBtns.forEach(btn => {
     btn.addEventListener('click', () => {
       const filterType = btn.dataset.filter;
-      
+
       if (filterType === 'reset') {
         resetFilters();
       } else {
         applyFilter('type', filterType);
       }
-      
-      // Update active state
-      filterBtns.forEach(b => b.classList.remove('active'));
-      if (filterType !== 'reset') {
-        btn.classList.add('active');
-      } else {
-        document.querySelector('[data-filter="all"]')?.classList.add('active');
-      }
     });
   });
+}
+
+function updateFilterUI() {
+  document.querySelectorAll('#event-filters [data-filter]').forEach(button => {
+    button.classList.toggle('active', button.dataset.filter === currentFilter);
+  });
+  const search = document.getElementById('event-search');
+  const sync = document.getElementById('event-sync-filter');
+  if (search && search.value !== currentSearchQuery) search.value = currentSearchQuery;
+  if (sync && sync.value !== currentSyncFilter) sync.value = currentSyncFilter;
 }
 
 function applyFilter(filterType, value) {
@@ -861,7 +904,7 @@ function applyFilter(filterType, value) {
   } else if (filterType === 'artist') {
     currentArtistFilter = value;
   }
-  
+  updateFilterUI();
   renderEvents();
 }
 
@@ -869,8 +912,11 @@ function resetFilters() {
   currentFilter = 'all';
   currentVenueFilter = null;
   currentArtistFilter = null;
+  currentSearchQuery = '';
+  currentSyncFilter = 'all';
+  updateFilterUI();
   renderEvents();
-  chatMessage('bot', '� Filtros resetados');
+  chatMessage('bot', '🔄 Filtros resetados');
 }
 
 function getFilteredEvents() {
@@ -888,6 +934,21 @@ function getFilteredEvents() {
   
   if (currentArtistFilter) {
     filtered = filtered.filter(ev => ev.title === currentArtistFilter);
+  }
+
+  if (currentSearchQuery) {
+    const query = currentSearchQuery.toLocaleLowerCase('pt-BR');
+    filtered = filtered.filter(ev => [ev.title, ev.genre, getEventVenueName(ev)]
+      .filter(Boolean)
+      .join(' ')
+      .toLocaleLowerCase('pt-BR')
+      .includes(query));
+  }
+
+  if (currentSyncFilter === 'synced') {
+    filtered = filtered.filter(ev => Boolean(ev.calendarEventId));
+  } else if (currentSyncFilter === 'pending') {
+    filtered = filtered.filter(ev => !ev.calendarEventId);
   }
   
   return filtered.sort(compareEventsByDate);
@@ -917,13 +978,28 @@ function setupNavigation() {
   document.getElementById('btn-theme')?.addEventListener('click', toggleTheme);
   document.getElementById('btn-google-login')?.addEventListener('click', handleLoginClick);
   document.getElementById('btn-settings')?.addEventListener('click', openSettings);
+  document.getElementById('btn-add-event')?.addEventListener('click', () => openEventModal());
+  document.getElementById('btn-sync-pending')?.addEventListener('click', syncPendingEvents);
+  document.getElementById('event-search')?.addEventListener('input', event => {
+    currentSearchQuery = event.target.value.trim();
+    renderEvents();
+  });
+  document.getElementById('event-sync-filter')?.addEventListener('change', event => {
+    currentSyncFilter = event.target.value;
+    renderEvents();
+  });
   document.getElementById('btn-cancel-event')?.addEventListener('click', closeEventModal);
+  document.getElementById('btn-close-event')?.addEventListener('click', closeEventModal);
   document.getElementById('event-form')?.addEventListener('submit', saveManualEvent);
   document.getElementById('btn-extract-event')?.addEventListener('click', extractEventFromLink);
   document.getElementById('btn-open-movies')?.addEventListener('click', openMovieSearchModal);
   document.getElementById('btn-open-sesc')?.addEventListener('click', openSescSearchModal);
   document.getElementById('btn-close-movie-search')?.addEventListener('click', () => closeSearchModal('movie-search-modal'));
   document.getElementById('btn-close-sesc-search')?.addEventListener('click', () => closeSearchModal('sesc-search-modal'));
+  document.getElementById('btn-close-settings')?.addEventListener('click', closeSettings);
+  document.getElementById('btn-close-settings-secondary')?.addEventListener('click', closeSettings);
+  document.getElementById('settings-form')?.addEventListener('submit', saveSettings);
+  document.getElementById('btn-chat-toggle')?.addEventListener('click', toggleChatbot);
   document.getElementById('venue-form')?.addEventListener('submit', saveVenue);
   document.getElementById('event-type')?.addEventListener('change', updateEventTypeFields);
   document.getElementById('event-poster-url')?.addEventListener('input', previewPosterUrl);
@@ -937,21 +1013,44 @@ function setupNavigation() {
   document.getElementById('sesc-search-modal')?.addEventListener('click', event => {
     if (event.target.id === 'sesc-search-modal') closeSearchModal('sesc-search-modal');
   });
+  document.getElementById('settings-modal')?.addEventListener('click', event => {
+    if (event.target.id === 'settings-modal') closeSettings();
+  });
+  document.addEventListener('keydown', event => {
+    if (event.key !== 'Escape') return;
+    if (!document.getElementById('event-modal')?.classList.contains('hidden')) closeEventModal();
+    else if (!document.getElementById('movie-search-modal')?.classList.contains('hidden')) closeSearchModal('movie-search-modal');
+    else if (!document.getElementById('sesc-search-modal')?.classList.contains('hidden')) closeSearchModal('sesc-search-modal');
+    else if (!document.getElementById('settings-modal')?.classList.contains('hidden')) closeSettings();
+  });
 }
 
 function openSettings() {
-  const values = {
-    google_client_id: window.prompt('Google Client ID (obrigatório):', cfg.clientId || ''),
-    google_calendar_id: window.prompt('ID do calendário (use primary para o principal):', cfg.calendarId || 'primary')
-  };
+  const modal = document.getElementById('settings-modal');
+  if (!modal) return;
+  lastFocusedElement = document.activeElement;
+  document.getElementById('settings-client-id').value = cfg.clientId || '';
+  document.getElementById('settings-calendar-id').value = cfg.calendarId || 'primary';
+  modal.classList.remove('hidden');
+  document.getElementById('settings-client-id')?.focus();
+}
 
-  if (Object.values(values).some(value => value === null)) return;
+function closeSettings() {
+  document.getElementById('settings-modal')?.classList.add('hidden');
+  lastFocusedElement?.focus?.();
+  lastFocusedElement = null;
+}
+
+function saveSettings(event) {
+  event.preventDefault();
+  const clientId = document.getElementById('settings-client-id')?.value.trim() || '';
+  const calendarId = document.getElementById('settings-calendar-id')?.value.trim() || 'primary';
 
   try {
-    Object.entries(values).forEach(([key, value]) => {
-      if (value.trim()) localStorage.setItem(key, value.trim());
-      else localStorage.removeItem(key);
-    });
+    if (clientId) localStorage.setItem('google_client_id', clientId);
+    else localStorage.removeItem('google_client_id');
+    localStorage.setItem('google_calendar_id', calendarId);
+    closeSettings();
     chatMessage('bot', '✅ Configuração salva. Recarregando o dashboard...');
     window.setTimeout(() => window.location.reload(), 400);
   } catch (error) {
@@ -963,6 +1062,7 @@ function openEventModal(eventId = null) {
   const modal = document.getElementById('event-modal');
   const form = document.getElementById('event-form');
   if (!modal || !form) return;
+  lastFocusedElement = document.activeElement;
   editingEventId = eventId;
   form.reset();
   const existing = eventId ? events.find(item => item.id === eventId) : null;
@@ -1296,17 +1396,21 @@ async function selectEventSearchResult(item) {
 }
 
 function openMovieSearchModal() {
+  lastFocusedElement = document.activeElement;
   document.getElementById('movie-search-modal')?.classList.remove('hidden');
   void searchMoviesForEvent();
 }
 
 function openSescSearchModal() {
+  lastFocusedElement = document.activeElement;
   document.getElementById('sesc-search-modal')?.classList.remove('hidden');
   void searchSescForEvent();
 }
 
 function closeSearchModal(modalId) {
   document.getElementById(modalId)?.classList.add('hidden');
+  lastFocusedElement?.focus?.();
+  lastFocusedElement = null;
 }
 
 async function searchMoviesForEvent() {
@@ -1463,6 +1567,8 @@ function updateEventTypeFields() {
 function closeEventModal() {
   document.getElementById('event-modal')?.classList.add('hidden');
   editingEventId = null;
+  lastFocusedElement?.focus?.();
+  lastFocusedElement = null;
 }
 
 function previewPosterUrl(event) {
@@ -1555,6 +1661,7 @@ function switchTab(tabName) {
   // Update buttons
   document.querySelectorAll('.nav-tab').forEach(tab => {
     tab.classList.toggle('active', tab.dataset.tab === tabName);
+    tab.setAttribute('aria-selected', tab.dataset.tab === tabName ? 'true' : 'false');
   });
   
   // Hide all content
@@ -1587,11 +1694,13 @@ function renderStats() {
     venues: document.getElementById('stat-venues'),
     artists: document.getElementById('stat-artists'),
     next: document.getElementById('stat-next'),
+    pending: document.getElementById('stat-pending'),
   };
   
   if (statEls.events) statEls.events.textContent = events.length;
   if (statEls.venues) statEls.venues.textContent = venues.length;
   if (statEls.artists) statEls.artists.textContent = Object.keys(artists).length;
+  if (statEls.pending) statEls.pending.textContent = events.filter(event => !event.calendarEventId).length;
   
   if (statEls.next) {
     const nextEvent = getNextEvent();
@@ -1945,8 +2054,18 @@ function setupChatbot() {
   
   // Close button
   document.getElementById('btn-chat-close')?.addEventListener('click', () => {
-    if (chatbot) chatbot.style.display = 'none';
+    if (chatbot) chatbot.classList.add('is-closed');
+    document.getElementById('btn-chat-toggle')?.classList.remove('hidden');
   });
+}
+
+function toggleChatbot() {
+  const chatbot = document.getElementById('chatbot');
+  const toggle = document.getElementById('btn-chat-toggle');
+  if (!chatbot) return;
+  chatbot.classList.remove('is-closed');
+  toggle?.classList.add('hidden');
+  document.getElementById('chat-input')?.focus();
 }
 
 function sendChat() {
@@ -1964,7 +2083,7 @@ function handleChatCommand(msg) {
   const lower = msg.toLowerCase();
   
   if (lower.includes('ajuda') || lower.includes('help')) {
-    chatMessage('bot', `� Comandos disponíveis:
+    chatMessage('bot', `💡 Comandos disponíveis:
 • "login" - Conectar Google Calendar
 • "sync" - Sincronizar eventos
 • "eventos" - Ver estatísticas
@@ -2010,13 +2129,14 @@ function chatMessage(role, text) {
 function formatDate(dateStr) {
   try {
     const date = new Date(dateStr + 'T00:00:00');
+    if (Number.isNaN(date.getTime())) return dateStr || 'Data não informada';
     return date.toLocaleDateString('pt-BR', { 
       weekday: 'short',
       day: '2-digit',
       month: 'short'
     });
   } catch (e) {
-    return dateStr;
+    return dateStr || 'Data não informada';
   }
 }
 

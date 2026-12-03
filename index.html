@@ -952,6 +952,207 @@ body.light-mode .nav-tab.active { color: var(--light-text); }
   }
 }
 
+/* ── UX CONSISTENCY ── */
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
+}
+
+button, input, select, textarea { -webkit-tap-highlight-color: transparent; }
+button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-visible {
+  outline: 3px solid rgba(196,154,114,.45);
+  outline-offset: 2px;
+}
+
+.btn-primary {
+  background: linear-gradient(135deg, var(--brown), #7a5c3e) !important;
+  border-color: var(--brown) !important;
+  color: #fff8ed !important;
+  font-weight: 600;
+}
+.btn-primary:hover { filter: brightness(1.08); }
+.stat-card-accent { border-color: rgba(111,207,122,.25); }
+
+.event-toolbar {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(220px, 320px) 190px;
+  align-items: center;
+  gap: 10px;
+  margin-bottom: 16px;
+}
+.event-toolbar .filters-bar { margin: 0; }
+.search-control,
+.sync-filter-control { position: relative; display: flex; align-items: center; }
+.search-control {
+  gap: 8px;
+  min-height: 36px;
+  padding: 0 12px;
+  color: var(--sage);
+  background: rgba(162,123,92,.07);
+  border: 1px solid rgba(162,123,92,.18);
+  border-radius: 10px;
+}
+.search-control:focus-within { border-color: var(--brown); box-shadow: 0 0 0 3px rgba(162,123,92,.12); }
+.search-control input {
+  width: 100%;
+  min-width: 0;
+  border: 0;
+  outline: 0;
+  background: transparent;
+  color: var(--sand);
+  font: inherit;
+}
+.search-control input::placeholder { color: var(--sage); }
+.sync-filter-control select {
+  width: 100%;
+  min-height: 36px;
+  padding: 0 10px;
+  border: 1px solid rgba(162,123,92,.18);
+  border-radius: 10px;
+  background: rgba(162,123,92,.07);
+  color: var(--sand);
+  font: inherit;
+}
+.event-card { cursor: default; }
+.event-card-footer { flex-wrap: wrap; }
+.event-card-footer .btn-small { min-width: 92px; }
+.event-title { display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
+.modal-heading { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.modal-heading h2 { min-width: 0; }
+.modal-close {
+  width: 34px;
+  height: 34px;
+  flex: 0 0 auto;
+  border: 1px solid rgba(162,123,92,.2);
+  border-radius: 9px;
+  background: rgba(162,123,92,.08);
+  color: var(--sdk);
+  font-size: 22px;
+  line-height: 1;
+  cursor: pointer;
+}
+.modal-close:hover { color: var(--sand); background: rgba(162,123,92,.18); }
+.modal-help, .field-help { color: var(--sage); font-size: 12px; line-height: 1.5; }
+.field-help code { color: var(--bl); }
+.settings-modal-content { width: min(520px, calc(100vw - 32px)); }
+.event-form { min-width: 0; }
+.event-form-actions .btn-small { flex: 0 1 180px; }
+.event-source-results { max-height: min(52vh, 440px); }
+.search-modal-header .btn-small { flex: 0 0 auto; }
+.event-extractor .filter-btn { white-space: nowrap; }
+.chat-toggle {
+  position: fixed;
+  right: 20px;
+  bottom: 20px;
+  z-index: 998;
+  width: 48px;
+  height: 48px;
+  border: 1px solid rgba(162,123,92,.35);
+  border-radius: 50%;
+  background: linear-gradient(135deg, var(--brown), #7a5c3e);
+  color: #fff8ed;
+  font-size: 20px;
+  box-shadow: 0 10px 30px rgba(0,0,0,.35);
+  cursor: pointer;
+}
+.chatbot-floating.is-closed { display: none; }
+
+body.light-mode .search-control,
+body.light-mode .sync-filter-control select {
+  background: var(--light-dark);
+  border-color: var(--light-border);
+  color: var(--light-text);
+}
+body.light-mode .search-control input,
+body.light-mode .sync-filter-control select { color: var(--light-text); }
+body.light-mode .stat-card,
+body.light-mode .venue-form,
+body.light-mode .event-card,
+body.light-mode .venue-card,
+body.light-mode .artist-card,
+body.light-mode .modal-content,
+body.light-mode .chatbot-floating { background: var(--light-dark); }
+body.light-mode .event-card,
+body.light-mode .venue-card,
+body.light-mode .artist-card { border-color: var(--light-border); }
+body.light-mode .event-title,
+body.light-mode .event-value,
+body.light-mode .venue-name,
+body.light-mode .artist-name,
+body.light-mode .section-title,
+body.light-mode .modal-heading h2 { color: var(--light-text); }
+body.light-mode .chat-title,
+body.light-mode .chat-bubble,
+body.light-mode .chat-input { color: var(--light-text); }
+
+@media (max-width: 1024px) {
+  .chatbot-floating:not(.is-closed) {
+    width: min(380px, calc(100vw - 24px));
+    height: min(600px, calc(100vh - 92px));
+    right: 12px;
+    bottom: 12px;
+    border-radius: var(--r);
+  }
+}
+
+@media (max-width: 900px) {
+  .event-toolbar { grid-template-columns: 1fr 190px; }
+  .event-toolbar .filters-bar { grid-column: 1 / -1; }
+}
+
+@media (max-width: 768px) {
+  .topbar {
+    height: auto;
+    min-height: 62px;
+    padding: 10px 12px 0;
+    grid-template-columns: 1fr auto;
+    gap: 8px;
+  }
+  .topbar-right { gap: 4px; }
+  .topbar-right .status-pill { display: none; }
+  .topbar-right .btn-top { padding: 7px 9px; font-size: 0; }
+  .topbar-right .btn-top::first-letter { font-size: 16px; }
+  .nav-tabs {
+    grid-column: 1 / -1;
+    display: flex;
+    justify-content: flex-start;
+    height: 40px;
+    overflow-x: auto;
+    scrollbar-width: none;
+  }
+  .nav-tabs::-webkit-scrollbar { display: none; }
+  .nav-tab { flex: 0 0 auto; padding: 0 14px; }
+  .event-toolbar { grid-template-columns: 1fr; }
+  .event-toolbar .filters-bar { grid-column: auto; overflow-x: auto; flex-wrap: nowrap; padding-bottom: 2px; }
+  .event-toolbar .filter-btn { flex: 0 0 auto; }
+  .sync-filter-control { width: 100%; }
+  .section-header { align-items: flex-start; flex-wrap: wrap; }
+  .section-actions { width: 100%; margin-left: 0; }
+  .section-actions .btn-top { flex: 1; min-width: 140px; }
+  .chat-toggle { right: 12px; bottom: 12px; }
+}
+
+@media (max-width: 480px) {
+  .logo-text { font-size: 14px; }
+  .home-dashboard { padding: 14px 12px; }
+  .stats-grid { gap: 8px; }
+  .stat-card { padding: 12px; }
+  .stat-value { font-size: 22px; }
+  .stat-label { font-size: 11px; }
+  .section-title { font-size: 18px; }
+  .section-actions .btn-top { min-width: 100%; }
+  .event-card-footer .btn-small { min-width: 100%; }
+  .event-form-actions { flex-direction: column-reverse; }
+  .event-form-actions .btn-small { flex-basis: auto; width: 100%; }
+}
+
 </style>
 </head>
 
@@ -965,13 +1166,13 @@ body.light-mode .nav-tab.active { color: var(--light-text); }
     </div>
     
     <div class="nav-tabs" id="nav-tabs">
-      <button class="nav-tab active" data-tab="home">Home</button>
-      <button class="nav-tab" data-tab="venues">Locais</button>
-      <button class="nav-tab" data-tab="artists">Artistas</button>
+      <button class="nav-tab active" data-tab="home" aria-selected="true">Home</button>
+      <button class="nav-tab" data-tab="venues" aria-selected="false">Locais</button>
+      <button class="nav-tab" data-tab="artists" aria-selected="false">Artistas</button>
     </div>
     
     <div class="topbar-right">
-      <div class="status-pill">
+      <div class="status-pill" aria-live="polite">
         <div class="sdot on"></div>
         <span id="status-text">Pronto</span>
       </div>
@@ -1008,6 +1209,10 @@ body.light-mode .nav-tab.active { color: var(--light-text); }
             <div class="stat-value" id="stat-next">-</div>
             <div class="stat-label">Próximo</div>
           </div>
+          <div class="stat-card stat-card-accent">
+            <div class="stat-value" id="stat-pending">0</div>
+            <div class="stat-label">Pendentes na agenda</div>
+          </div>
         </div>
       </div>
 
@@ -1017,21 +1222,37 @@ body.light-mode .nav-tab.active { color: var(--light-text); }
           <span class="section-icon">🎵</span>
           <span class="section-title">Eventos Cadastrados</span>
           <div class="section-actions">
-            <button class="btn-top" id="btn-add-event" type="button" onclick="openEventModal()">＋ Cadastrar evento</button>
+            <button class="btn-top btn-primary" id="btn-add-event" type="button">＋ Cadastrar evento</button>
+            <button class="btn-top" id="btn-sync-pending" type="button">☁️ Sincronizar pendentes</button>
             <button class="btn-top" id="btn-open-movies" type="button">🎬 Buscar filme</button>
             <button class="btn-top" id="btn-open-sesc" type="button">🎭 Buscar show Sesc</button>
           </div>
         </div>
         
         <!-- FILTERS BAR -->
-        <div class="filters-bar">
-          <button class="filter-btn active" onclick="applyFilter('type', 'all')">🌟 Todos</button>
-          <button class="filter-btn" onclick="applyFilter('type', 'shows')">🎸 Shows</button>
-          <button class="filter-btn" onclick="applyFilter('type', 'movies')">🎬 Filmes</button>
-          <button class="filter-btn reset" onclick="resetFilters()">🔄 Resetar</button>
+        <div class="event-toolbar">
+          <div class="filters-bar" id="event-filters" role="group" aria-label="Filtrar eventos por tipo">
+            <button class="filter-btn active" data-filter="all" type="button">🌟 Todos</button>
+            <button class="filter-btn" data-filter="shows" type="button">🎸 Shows</button>
+            <button class="filter-btn" data-filter="movies" type="button">🎬 Filmes</button>
+            <button class="filter-btn reset" data-filter="reset" type="button">↺ Limpar</button>
+          </div>
+          <label class="search-control" for="event-search">
+            <span class="sr-only">Buscar eventos</span>
+            <span aria-hidden="true">⌕</span>
+            <input id="event-search" type="search" placeholder="Buscar evento, filme ou local" autocomplete="off">
+          </label>
+          <label class="sync-filter-control" for="event-sync-filter">
+            <span class="sr-only">Filtrar sincronização</span>
+            <select id="event-sync-filter">
+              <option value="all">Agenda: todos</option>
+              <option value="pending">Agenda: pendentes</option>
+              <option value="synced">Agenda: sincronizados</option>
+            </select>
+          </label>
         </div>
         
-        <div class="events-grid" id="events-grid">
+        <div class="events-grid" id="events-grid" aria-live="polite">
           <!-- Events will be rendered here -->
         </div>
       </div>
@@ -1073,6 +1294,7 @@ body.light-mode .nav-tab.active { color: var(--light-text); }
 </div>
 
 <!-- FLOATING CHATBOT -->
+<button class="chat-toggle hidden" id="btn-chat-toggle" type="button" aria-label="Abrir EventBot Chat">💬</button>
 <div class="chatbot-floating" id="chatbot">
   <div class="chat-header" id="chat-header">
     <div class="chat-title">
@@ -1101,7 +1323,10 @@ body.light-mode .nav-tab.active { color: var(--light-text); }
 <div class="modal hidden" id="event-modal" role="dialog" aria-modal="true" aria-labelledby="event-modal-title">
   <div class="modal-content">
     <form class="event-form" id="event-form">
-      <h2 id="event-modal-title">Cadastrar evento</h2>
+      <div class="modal-heading">
+        <h2 id="event-modal-title">Cadastrar evento</h2>
+        <button type="button" class="modal-close" id="btn-close-event" aria-label="Fechar cadastro">×</button>
+      </div>
       <div class="event-extractor">
         <label>Link do evento para preencher automaticamente
           <input id="event-source-link" type="url" placeholder="https://sympla.com.br/...">
@@ -1139,6 +1364,29 @@ body.light-mode .nav-tab.active { color: var(--light-text); }
   </div>
 </div>
 
+<div class="modal hidden" id="settings-modal" role="dialog" aria-modal="true" aria-labelledby="settings-modal-title">
+  <div class="modal-content settings-modal-content">
+    <form class="event-form" id="settings-form">
+      <div class="modal-heading">
+        <h2 id="settings-modal-title">Configuração do Google Calendar</h2>
+        <button type="button" class="modal-close" id="btn-close-settings" aria-label="Fechar configurações">×</button>
+      </div>
+      <p class="modal-help">Esses dados ficam salvos somente neste navegador.</p>
+      <label>Google Client ID *
+        <input id="settings-client-id" required autocomplete="off" placeholder="...apps.googleusercontent.com">
+      </label>
+      <label>ID do calendário *
+        <input id="settings-calendar-id" required value="primary" placeholder="primary">
+      </label>
+      <p class="field-help">Use <code>primary</code> para a agenda principal da sua conta Google.</p>
+      <div class="event-form-actions">
+        <button type="button" class="btn-small" id="btn-close-settings-secondary">Cancelar</button>
+        <button type="submit" class="btn-small btn-primary">Salvar configuração</button>
+      </div>
+    </form>
+  </div>
+</div>
+
 <div class="modal hidden" id="movie-search-modal" role="dialog" aria-modal="true" aria-labelledby="movie-search-title">
   <div class="modal-content search-modal-content">
     <div class="search-modal-header">
@@ -1165,7 +1413,7 @@ body.light-mode .nav-tab.active { color: var(--light-text); }
 <div id="modals-container"></div>
 <div id="original-app" class="hidden"></div>
 
-<script src="app-dashboard.js?v=event-status-movie-markdown-20261203-4"></script>
+<script src="app-dashboard.js?v=dashboard-ux-20261203-5"></script>
 
 </body>
 </html>
