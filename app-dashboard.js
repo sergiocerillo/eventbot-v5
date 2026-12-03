@@ -20,6 +20,7 @@ let accessToken = null;
 let loginInProgress = false;
 let editingEventId = null;
 const scriptPromises = new Map();
+const GOOGLE_SESSION_KEY = 'eventbot_google_session';
 
 // Chatbot drag/resize state
 let isDragging = false;
@@ -416,12 +417,59 @@ async function initGoogleAPI() {
     gisInited = true;
     console.log('✅ GIS inicializado');
     
-    updateLoginButton('ready');
-    chatMessage('bot', '✅ Google API pronto! Clique em "Login Google" para conectar.');
+    void restoreGoogleSession();
   } catch (error) {
     console.error('❌ Erro ao inicializar Google API:', error);
     updateLoginButton('error', error.message);
     chatMessage('bot', `❌ Não foi possível preparar o login Google: ${error.message}`);
+  }
+}
+
+function restoreGoogleSession() {
+  if (!tokenClient || accessToken || loginInProgress) return;
+
+  const storedSession = readGoogleSession();
+  if (storedSession) {
+    accessToken = storedSession.accessToken;
+    updateLoginButton('connected');
+    chatMessage('bot', '✅ Login Google mantido! Sincronizando eventos...');
+    void syncCalendarEvents();
+    return;
+  }
+
+  updateLoginButton('ready');
+  chatMessage('bot', '✅ Google API pronto! Clique em "Login Google" para conectar.');
+}
+
+function readGoogleSession() {
+  try {
+    const stored = JSON.parse(sessionStorage.getItem(GOOGLE_SESSION_KEY) || 'null');
+    const expiresAt = Number(stored?.expiresAt || 0);
+    if (stored?.accessToken && expiresAt > Date.now() + 30_000) return stored;
+    sessionStorage.removeItem(GOOGLE_SESSION_KEY);
+  } catch (error) {
+    console.warn('Não foi possível restaurar a sessão Google:', error.message);
+  }
+  return null;
+}
+
+function saveGoogleSession(response) {
+  try {
+    const expiresIn = Math.max(Number(response.expires_in) || 3600, 60);
+    sessionStorage.setItem(GOOGLE_SESSION_KEY, JSON.stringify({
+      accessToken: response.access_token,
+      expiresAt: Date.now() + (expiresIn * 1000)
+    }));
+  } catch (error) {
+    console.warn('Não foi possível salvar a sessão Google:', error.message);
+  }
+}
+
+function clearGoogleSession() {
+  try {
+    sessionStorage.removeItem(GOOGLE_SESSION_KEY);
+  } catch (error) {
+    console.warn('Não foi possível limpar a sessão Google:', error.message);
   }
 }
 
@@ -527,6 +575,7 @@ function handleAuthResponse(response) {
   }
   
   accessToken = response.access_token;
+  saveGoogleSession(response);
   updateLoginButton('connected');
   chatMessage('bot', '✅ Login realizado! Sincronizando eventos...');
   
@@ -538,6 +587,7 @@ function handleSignOut() {
     google.accounts.oauth2.revoke(accessToken, () => {});
   }
   accessToken = null;
+  clearGoogleSession();
   updateLoginButton('ready');
   chatMessage('bot', '👋 Desconectado do Google Calendar');
 }
