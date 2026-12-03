@@ -918,14 +918,22 @@ function setupNavigation() {
   document.getElementById('btn-cancel-event')?.addEventListener('click', closeEventModal);
   document.getElementById('event-form')?.addEventListener('submit', saveManualEvent);
   document.getElementById('btn-extract-event')?.addEventListener('click', extractEventFromLink);
-  document.getElementById('btn-search-movies')?.addEventListener('click', searchMoviesForEvent);
-  document.getElementById('btn-search-sesc')?.addEventListener('click', searchSescForEvent);
+  document.getElementById('btn-open-movies')?.addEventListener('click', openMovieSearchModal);
+  document.getElementById('btn-open-sesc')?.addEventListener('click', openSescSearchModal);
+  document.getElementById('btn-close-movie-search')?.addEventListener('click', () => closeSearchModal('movie-search-modal'));
+  document.getElementById('btn-close-sesc-search')?.addEventListener('click', () => closeSearchModal('sesc-search-modal'));
   document.getElementById('venue-form')?.addEventListener('submit', saveVenue);
   document.getElementById('event-type')?.addEventListener('change', updateEventTypeFields);
   document.getElementById('event-poster-url')?.addEventListener('input', previewPosterUrl);
   document.getElementById('event-poster-file')?.addEventListener('change', previewPosterFile);
   document.getElementById('event-modal')?.addEventListener('click', event => {
     if (event.target.id === 'event-modal') closeEventModal();
+  });
+  document.getElementById('movie-search-modal')?.addEventListener('click', event => {
+    if (event.target.id === 'movie-search-modal') closeSearchModal('movie-search-modal');
+  });
+  document.getElementById('sesc-search-modal')?.addEventListener('click', event => {
+    if (event.target.id === 'sesc-search-modal') closeSearchModal('sesc-search-modal');
   });
 }
 
@@ -1057,29 +1065,35 @@ async function extractEventFromLink() {
   }
 }
 
-async function fetchSourceText(url) {
+async function fetchSourceCandidates(url) {
   const proxies = [
-    url => url,
+    url => 'https://r.jina.ai/http://' + url.replace(/^https?:\/\//i, ''),
     url => 'https://api.allorigins.win/raw?url=' + encodeURIComponent(url),
     url => 'https://corsproxy.io/?' + encodeURIComponent(url),
-    url => 'https://api.codetabs.com/v1/proxy?quest=' + encodeURIComponent(url)
+    url => 'https://api.codetabs.com/v1/proxy?quest=' + encodeURIComponent(url),
+    url => url
   ];
-  let lastError = null;
-
-  for (const makeUrl of proxies) {
+  const attempts = await Promise.allSettled(proxies.map(async makeUrl => {
+    const controller = new AbortController();
+    const timeout = window.setTimeout(() => controller.abort(), 10000);
     try {
-      const response = await fetch(makeUrl(url), {signal: AbortSignal.timeout(15000)});
-      if (!response.ok) {
-        lastError = new Error(`HTTP ${response.status}`);
-        continue;
-      }
+      const response = await fetch(makeUrl(url), {signal: controller.signal});
+      if (!response.ok) throw new Error(`HTTP ${response.status}`);
       return await response.text();
-    } catch (error) {
-      lastError = error;
+    } finally {
+      window.clearTimeout(timeout);
     }
-  }
-
+  }));
+  const successful = attempts
+    .filter(result => result.status === 'fulfilled' && result.value.trim())
+    .map(result => result.value);
+  if (successful.length) return successful;
+  const lastError = attempts.reverse().find(result => result.status === 'rejected')?.reason;
   throw lastError || new Error('Não foi possível acessar a fonte.');
+}
+
+async function fetchSourceText(url) {
+  return (await fetchSourceCandidates(url))[0];
 }
 
 function parseJsonLd(document) {
@@ -1096,8 +1110,8 @@ function parseJsonLd(document) {
   return nodes;
 }
 
-function renderEventSearchResults(items, sourceLabel) {
-  const results = document.getElementById('event-source-results');
+function renderEventSearchResults(items, sourceLabel, resultsId) {
+  const results = document.getElementById(resultsId);
   if (!results) return;
 
   eventSearchResults = items;
@@ -1124,6 +1138,9 @@ function renderEventSearchResults(items, sourceLabel) {
 }
 
 function selectEventSearchResult(item) {
+  closeSearchModal('movie-search-modal');
+  closeSearchModal('sesc-search-modal');
+  openEventModal();
   document.getElementById('event-title').value = item.title || '';
   document.getElementById('event-date').value = /^\d{4}-\d{2}-\d{2}$/.test(item.date || '') ? item.date : '';
   document.getElementById('event-time').value = item.time || '';
@@ -1145,14 +1162,27 @@ function selectEventSearchResult(item) {
     previewPosterUrl({target: {value: item.poster}});
   }
 
-  document.getElementById('event-source-results')?.classList.add('hidden');
   const status = document.getElementById('event-extraction-status');
   if (status) status.textContent = '✅ Resultado selecionado. Revise os dados antes de salvar.';
 }
 
+function openMovieSearchModal() {
+  document.getElementById('movie-search-modal')?.classList.remove('hidden');
+  void searchMoviesForEvent();
+}
+
+function openSescSearchModal() {
+  document.getElementById('sesc-search-modal')?.classList.remove('hidden');
+  void searchSescForEvent();
+}
+
+function closeSearchModal(modalId) {
+  document.getElementById(modalId)?.classList.add('hidden');
+}
+
 async function searchMoviesForEvent() {
-  const results = document.getElementById('event-source-results');
-  const status = document.getElementById('event-extraction-status');
+  const results = document.getElementById('movie-search-results');
+  const status = document.getElementById('movie-search-status');
   if (status) status.textContent = '🎬 Buscando filmes no Ingresso.com...';
   if (results) {
     results.classList.remove('hidden');
@@ -1160,37 +1190,40 @@ async function searchMoviesForEvent() {
   }
 
   try {
-    const html = await fetchSourceText(INGRESSO_MOVIES_URL);
-    const document = new DOMParser().parseFromString(html, 'text/html');
+    const sources = await fetchSourceCandidates(INGRESSO_MOVIES_URL);
     const movies = [];
 
-    parseJsonLd(document).forEach(node => {
-      if (node['@type'] !== 'ItemList' || !Array.isArray(node.itemListElement)) return;
-      node.itemListElement.forEach(listItem => {
-        const movie = listItem?.item;
-        if (!movie || movie['@type'] !== 'Movie' || !movie.name) return;
-        const slug = String(movie.image || '').match(/\/movie\/([^/]+)\//)?.[1];
-        movies.push({
-          type: 'movie',
-          title: movie.name.substring(0, 200),
-          date: /^\d{4}-\d{2}-\d{2}$/.test(movie.dateCreated || '') ? movie.dateCreated : '',
-          ticketLink: slug ? `https://www.ingresso.com/filme/${slug}` : INGRESSO_MOVIES_URL,
-          sourceUrl: INGRESSO_MOVIES_URL,
-          poster: movie.image || ''
+    for (const html of sources) {
+      const sourceDocument = new DOMParser().parseFromString(html, 'text/html');
+      parseJsonLd(sourceDocument).forEach(node => {
+        if (node['@type'] !== 'ItemList' || !Array.isArray(node.itemListElement)) return;
+        node.itemListElement.forEach(listItem => {
+          const movie = listItem?.item;
+          if (!movie || movie['@type'] !== 'Movie' || !movie.name) return;
+          const slug = String(movie.image || '').match(/\/movie\/([^/]+)\//)?.[1];
+          movies.push({
+            type: 'movie',
+            title: movie.name.substring(0, 200),
+            date: /^\d{4}-\d{2}-\d{2}$/.test(movie.dateCreated || '') ? movie.dateCreated : '',
+            ticketLink: slug ? `https://www.ingresso.com/filme/${slug}` : INGRESSO_MOVIES_URL,
+            sourceUrl: INGRESSO_MOVIES_URL,
+            poster: movie.image || ''
+          });
         });
       });
-    });
 
-    if (!movies.length) {
-      document.querySelectorAll('[data-testid="event-item"]').forEach(item => {
-        const titleElement = item.querySelector('h1, h2, h3, h4, a[title], [class*="title"], [class*="name"]');
-        const title = titleElement?.getAttribute('title') || titleElement?.textContent.trim() || '';
-        const link = item.querySelector('a')?.href || INGRESSO_MOVIES_URL;
-        if (title) movies.push({type: 'movie', title: title.substring(0, 200), ticketLink: link, sourceUrl: INGRESSO_MOVIES_URL});
-      });
+      if (!movies.length) {
+        sourceDocument.querySelectorAll('[data-testid="event-item"]').forEach(item => {
+          const titleElement = item.querySelector('h1, h2, h3, h4, a[title], [class*="title"], [class*="name"]');
+          const title = titleElement?.getAttribute('title') || titleElement?.textContent.trim() || '';
+          const link = item.querySelector('a')?.href || INGRESSO_MOVIES_URL;
+          if (title) movies.push({type: 'movie', title: title.substring(0, 200), ticketLink: link, sourceUrl: INGRESSO_MOVIES_URL});
+        });
+      }
+      if (movies.length) break;
     }
 
-    renderEventSearchResults(movies, 'Ingresso.com');
+    renderEventSearchResults(movies, 'Ingresso.com', 'movie-search-results');
     if (status) status.textContent = movies.length
       ? `🎬 ${movies.length} filme${movies.length === 1 ? '' : 's'} encontrado${movies.length === 1 ? '' : 's'}.`
       : 'Nenhum filme encontrado na página.';
@@ -1201,8 +1234,8 @@ async function searchMoviesForEvent() {
 }
 
 async function searchSescForEvent() {
-  const results = document.getElementById('event-source-results');
-  const status = document.getElementById('event-extraction-status');
+  const results = document.getElementById('sesc-search-results');
+  const status = document.getElementById('sesc-search-status');
   if (status) status.textContent = '🎭 Buscando shows no Sesc...';
   if (results) {
     results.classList.remove('hidden');
@@ -1210,8 +1243,20 @@ async function searchSescForEvent() {
   }
 
   try {
-    const text = await fetchSourceText(SESC_SHOWS_API_URL);
-    const payload = JSON.parse(text);
+    const sources = await fetchSourceCandidates(SESC_SHOWS_API_URL);
+    let payload = null;
+    for (const text of sources) {
+      try {
+        const parsed = JSON.parse(text);
+        if (Array.isArray(parsed.atividade)) {
+          payload = parsed;
+          break;
+        }
+      } catch (error) {
+        console.warn('Resposta não JSON do Sesc:', error.message);
+      }
+    }
+    if (!payload) throw new Error('A programação do Sesc não retornou dados válidos.');
     const shows = (payload.atividade || []).map(item => {
       const unit = item.unidade?.[0];
       return {
@@ -1225,7 +1270,7 @@ async function searchSescForEvent() {
       };
     }).filter(item => item.title);
 
-    renderEventSearchResults(shows, 'Sesc São Paulo');
+    renderEventSearchResults(shows, 'Sesc São Paulo', 'sesc-search-results');
     if (status) status.textContent = shows.length
       ? `🎭 ${shows.length} show${shows.length === 1 ? '' : 's'} encontrado${shows.length === 1 ? '' : 's'}.`
       : 'Nenhum show encontrado na programação do Sesc.';

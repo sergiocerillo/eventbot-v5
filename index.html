@@ -214,6 +214,7 @@ body.light-mode .nav-tab.active { color: var(--light-text); }
 }
 
 .section-header .btn-top { margin-left: auto; }
+.section-actions { margin-left: auto; display: flex; flex-wrap: wrap; gap: 8px; }
 
 .section-title {
   font-family: 'Google Sans Display', sans-serif;
@@ -850,6 +851,9 @@ body.light-mode .nav-tab.active { color: var(--light-text); }
 .event-source-result:hover { border-color: var(--brown); background: rgba(162,123,92,.15); }
 .event-source-result-title { font-weight: 600; }
 .event-source-result-meta { color: var(--sage); font-size: 11px; }
+.search-modal-content { width: min(620px, 90vw); }
+.search-modal-header { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.search-modal-header h2 { color: var(--sand); }
 .event-form input,
 .event-form select,
 .event-form textarea {
@@ -998,7 +1002,11 @@ body.light-mode .nav-tab.active { color: var(--light-text); }
         <div class="section-header">
           <span class="section-icon">🎵</span>
           <span class="section-title">Eventos Cadastrados</span>
-          <button class="btn-top" id="btn-add-event" type="button" onclick="openEventModal()">＋ Cadastrar evento</button>
+          <div class="section-actions">
+            <button class="btn-top" id="btn-add-event" type="button" onclick="openEventModal()">＋ Cadastrar evento</button>
+            <button class="btn-top" id="btn-open-movies" type="button">🎬 Buscar filme</button>
+            <button class="btn-top" id="btn-open-sesc" type="button">🎭 Buscar show Sesc</button>
+          </div>
         </div>
         
         <!-- FILTERS BAR -->
@@ -1087,11 +1095,6 @@ body.light-mode .nav-tab.active { color: var(--light-text); }
         <button type="button" class="filter-btn" id="btn-extract-event">🔎 Extrair informações</button>
       </div>
       <div class="event-extractor-status" id="event-extraction-status" aria-live="polite"></div>
-      <div class="event-source-search">
-        <button type="button" class="filter-btn" id="btn-search-movies">🎬 Buscar filmes do Ingresso.com</button>
-        <button type="button" class="filter-btn" id="btn-search-sesc">🎭 Buscar shows do Sesc</button>
-      </div>
-      <div class="event-source-results hidden" id="event-source-results" aria-live="polite"></div>
       <label>Nome do evento *<input id="event-title" required maxlength="160" placeholder="Ex.: The Smile em São Paulo"></label>
       <label>Tipo do evento *
         <select id="event-type" required>
@@ -1119,11 +1122,33 @@ body.light-mode .nav-tab.active { color: var(--light-text); }
   </div>
 </div>
 
+<div class="modal hidden" id="movie-search-modal" role="dialog" aria-modal="true" aria-labelledby="movie-search-title">
+  <div class="modal-content search-modal-content">
+    <div class="search-modal-header">
+      <h2 id="movie-search-title">Buscar filme</h2>
+      <button type="button" class="btn-small" id="btn-close-movie-search">Fechar</button>
+    </div>
+    <div class="event-extractor-status" id="movie-search-status" aria-live="polite">Buscando filmes do Ingresso.com...</div>
+    <div class="event-source-results" id="movie-search-results" aria-live="polite"></div>
+  </div>
+</div>
+
+<div class="modal hidden" id="sesc-search-modal" role="dialog" aria-modal="true" aria-labelledby="sesc-search-title">
+  <div class="modal-content search-modal-content">
+    <div class="search-modal-header">
+      <h2 id="sesc-search-title">Buscar show no Sesc</h2>
+      <button type="button" class="btn-small" id="btn-close-sesc-search">Fechar</button>
+    </div>
+    <div class="event-extractor-status" id="sesc-search-status" aria-live="polite">Buscando programação do Sesc...</div>
+    <div class="event-source-results" id="sesc-search-results" aria-live="polite"></div>
+  </div>
+</div>
+
 <!-- HIDDEN: Original chat and modals will be kept in DOM but hidden -->
 <div id="modals-container"></div>
 <div id="original-app" class="hidden"></div>
 
-<script src="app-dashboard.js?v=event-search-20261203-2"></script>
+<script src="app-dashboard.js?v=event-search-20261203-3"></script>
 
 </body>
 </html>
