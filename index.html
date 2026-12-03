@@ -794,6 +794,17 @@ body.light-mode .nav-tab.active { color: var(--light-text); }
 .event-form { display: grid; gap: 12px; min-width: min(420px, 78vw); }
 .event-form h2 { color: var(--sand); margin-bottom: 4px; }
 .event-form label { color: var(--sdk); font-size: 12px; font-weight: 600; }
+.event-extractor {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  gap: 8px;
+  align-items: end;
+  padding: 12px;
+  background: rgba(162,123,92,.06);
+  border: 1px solid rgba(162,123,92,.15);
+  border-radius: 8px;
+}
+.event-extractor-status { color: var(--sage); font-size: 12px; min-height: 16px; }
 .event-form input,
 .event-form select,
 .event-form textarea {
@@ -866,6 +877,10 @@ body.light-mode .nav-tab.active { color: var(--light-text); }
   }
 
   .venue-form-fields {
+    grid-template-columns: 1fr;
+  }
+
+  .event-extractor {
     grid-template-columns: 1fr;
   }
   
@@ -1020,6 +1035,13 @@ body.light-mode .nav-tab.active { color: var(--light-text); }
   <div class="modal-content">
     <form class="event-form" id="event-form">
       <h2 id="event-modal-title">Cadastrar evento</h2>
+      <div class="event-extractor">
+        <label>Link do evento para preencher automaticamente
+          <input id="event-source-link" type="url" placeholder="https://sympla.com.br/...">
+        </label>
+        <button type="button" class="filter-btn" id="btn-extract-event">🔎 Extrair informações</button>
+      </div>
+      <div class="event-extractor-status" id="event-extraction-status" aria-live="polite"></div>
       <label>Nome do evento *<input id="event-title" required maxlength="160" placeholder="Ex.: The Smile em São Paulo"></label>
       <label>Tipo do evento *
         <select id="event-type" required>

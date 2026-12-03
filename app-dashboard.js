@@ -900,6 +900,7 @@ function setupNavigation() {
   document.getElementById('btn-settings')?.addEventListener('click', openSettings);
   document.getElementById('btn-cancel-event')?.addEventListener('click', closeEventModal);
   document.getElementById('event-form')?.addEventListener('submit', saveManualEvent);
+  document.getElementById('btn-extract-event')?.addEventListener('click', extractEventFromLink);
   document.getElementById('venue-form')?.addEventListener('submit', saveVenue);
   document.getElementById('event-type')?.addEventListener('change', updateEventTypeFields);
   document.getElementById('event-poster-url')?.addEventListener('input', previewPosterUrl);
@@ -943,6 +944,7 @@ function openEventModal(eventId = null) {
   if (saveButton) saveButton.textContent = existing ? 'Salvar alterações' : 'Salvar evento';
 
   if (existing) {
+    document.getElementById('event-source-link').value = existing.ticketLink || '';
     document.getElementById('event-title').value = existing.title || '';
     document.getElementById('event-type').value = existing.type || detectEventType(existing.title || '');
     document.getElementById('event-date').value = existing.date || '';
@@ -967,6 +969,73 @@ function openEventModal(eventId = null) {
 
   modal.classList.remove('hidden');
   document.getElementById('event-title')?.focus();
+}
+
+async function extractEventFromLink() {
+  const sourceInput = document.getElementById('event-source-link');
+  const button = document.getElementById('btn-extract-event');
+  const status = document.getElementById('event-extraction-status');
+  const url = sourceInput?.value.trim() || '';
+
+  if (!/^https?:\/\//i.test(url)) {
+    if (status) status.textContent = 'Cole um link completo começando com https://.';
+    sourceInput?.focus();
+    return;
+  }
+
+  if (typeof extractFromLinkEnhanced !== 'function') {
+    if (status) status.textContent = 'O extrator de links não está disponível nesta página.';
+    return;
+  }
+
+  if (button) {
+    button.disabled = true;
+    button.textContent = '⏳ Extraindo...';
+  }
+  if (status) status.textContent = 'Analisando o link...';
+
+  try {
+    const extracted = await extractFromLinkEnhanced(url);
+    const title = extracted.title || '';
+    const ticketLink = extracted.ticketLink || url;
+
+    if (title) document.getElementById('event-title').value = title;
+    if (extracted.date) document.getElementById('event-date').value = extracted.date;
+    if (extracted.times?.[0]) document.getElementById('event-time').value = extracted.times[0];
+
+    const extractedVenue = extracted.venue || '';
+    if (extractedVenue) {
+      populateVenueSelect(extractedVenue);
+      document.getElementById('event-venue').value = extractedVenue;
+    }
+
+    document.getElementById('event-ticket').value = ticketLink;
+    if (extracted.desc) document.getElementById('event-description').value = extracted.desc;
+
+    const type = detectEventType(title);
+    document.getElementById('event-type').value = type;
+    updateEventTypeFields();
+
+    try {
+      const posterUrl = await discoverPoster({title, ticketLink});
+      if (posterUrl) {
+        document.getElementById('event-poster-url').value = posterUrl;
+        previewPosterUrl({target: {value: posterUrl}});
+      }
+    } catch (posterError) {
+      console.warn('Não foi possível descobrir o poster:', posterError.message);
+    }
+
+    if (status) status.textContent = '✅ Informações preenchidas. Revise antes de salvar.';
+  } catch (error) {
+    console.error('Erro ao extrair evento:', error);
+    if (status) status.textContent = `❌ Não foi possível extrair: ${error.message}`;
+  } finally {
+    if (button) {
+      button.disabled = false;
+      button.textContent = '🔎 Extrair informações';
+    }
+  }
 }
 
 function updateEventTypeFields() {
