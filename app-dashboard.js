@@ -1105,7 +1105,7 @@ function createEventCard(ev) {
         <div class="event-row">
           <span class="event-label">🎫 Ingressos</span>
           <span class="event-value">
-            <a href="${escapeHtml(ev.ticketLink)}" target="_blank" rel="noopener" style="color: var(--bl);">
+            <a href="${escapeHtml(ev.ticketLink)}" target="_blank" rel="noopener" style="color: var(--event-text);">
               Ver ingressos
             </a>
           </span>
