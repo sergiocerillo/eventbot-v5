@@ -1142,12 +1142,77 @@ function renderEventSearchResults(items, sourceLabel, resultsId) {
   results.querySelectorAll('[data-event-source-index]').forEach(button => {
     button.addEventListener('click', () => {
       const item = eventSearchResults[Number(button.dataset.eventSourceIndex)];
-      if (item) selectEventSearchResult(item);
+      if (item) void selectEventSearchResult(item);
     });
   });
 }
 
-function selectEventSearchResult(item) {
+function normalizeMovieReleaseDate(value) {
+  const text = String(value || '').trim();
+  if (!text) return '';
+  const iso = text.match(/(\d{4})-(\d{2})-(\d{2})/);
+  if (iso) return `${iso[1]}-${iso[2]}-${iso[3]}`;
+  const brazilian = text.match(/(\d{1,2})[/.\-](\d{1,2})[/.\-](\d{4})/);
+  if (brazilian) {
+    return `${brazilian[3]}-${brazilian[2].padStart(2, '0')}-${brazilian[1].padStart(2, '0')}`;
+  }
+  return '';
+}
+
+function getMoviePosterFromDocument(document, pageUrl) {
+  const image = document.querySelector('[data-testid="movie-poster-overlay"] img');
+  const source = image?.getAttribute('src') || image?.getAttribute('data-src') ||
+    image?.getAttribute('data-lazy-src') || image?.getAttribute('srcset')?.split(',')[0]?.trim().split(' ')[0] || '';
+  if (!source) return '';
+  try {
+    return sanitizeImageUrl(new URL(source, pageUrl).href);
+  } catch (error) {
+    return sanitizeImageUrl(source);
+  }
+}
+
+function getMovieReleaseDateFromDocument(document) {
+  const movieNode = parseJsonLd(document).find(node => {
+    const type = node?.['@type'];
+    return type === 'Movie' || (Array.isArray(type) && type.includes('Movie'));
+  });
+  const structuredDate = movieNode?.releaseDate || movieNode?.premiereDate?.localDate ||
+    movieNode?.premiereDate || movieNode?.datePublished || '';
+  const structuredResult = normalizeMovieReleaseDate(structuredDate);
+  if (structuredResult) return structuredResult;
+
+  const releaseElement = document.querySelector(
+    '[data-testid*="release"], [data-testid*="premiere"], [class*="release"], [class*="premiere"]'
+  );
+  const releaseText = releaseElement?.getAttribute('datetime') || releaseElement?.textContent || '';
+  const elementResult = normalizeMovieReleaseDate(releaseText);
+  if (elementResult) return elementResult;
+
+  const bodyText = document.body?.textContent || '';
+  const labeledDate = bodyText.match(/(?:data de lançamento|lançamento|estreia|nos cinemas)\s*:?\s*(\d{1,2}[/.\-]\d{1,2}[/.\-]\d{4}|\d{4}-\d{2}-\d{2})/i);
+  return normalizeMovieReleaseDate(labeledDate?.[1] || '');
+}
+
+async function fetchMovieDetails(movieUrl) {
+  if (!/^https?:\/\/.*ingresso\.com\/filme\//i.test(movieUrl || '')) return {};
+  const sources = await fetchSourceCandidates(movieUrl);
+  for (const html of sources) {
+    const document = new DOMParser().parseFromString(html, 'text/html');
+    const poster = getMoviePosterFromDocument(document, movieUrl);
+    const releaseDate = getMovieReleaseDateFromDocument(document);
+    const movieNode = parseJsonLd(document).find(node => {
+      const type = node?.['@type'];
+      return type === 'Movie' || (Array.isArray(type) && type.includes('Movie'));
+    });
+    const genre = Array.isArray(movieNode?.genre)
+      ? movieNode.genre.join(', ')
+      : String(movieNode?.genre || '').trim();
+    if (poster || releaseDate || genre) return {poster, date: releaseDate, genre};
+  }
+  return {};
+}
+
+async function selectEventSearchResult(item) {
   closeSearchModal('movie-search-modal');
   closeSearchModal('sesc-search-modal');
   openEventModal();
@@ -1174,6 +1239,20 @@ function selectEventSearchResult(item) {
   }
 
   const status = document.getElementById('event-extraction-status');
+  if (item.type === 'movie' && item.ticketLink) {
+    if (status) status.textContent = '⏳ Buscando data de lançamento e poster na página do filme...';
+    try {
+      const details = await fetchMovieDetails(item.ticketLink);
+      if (details.date) document.getElementById('event-date').value = details.date;
+      if (details.genre) document.getElementById('event-genre').value = details.genre;
+      if (details.poster) {
+        document.getElementById('event-poster-url').value = details.poster;
+        previewPosterUrl({target: {value: details.poster}});
+      }
+    } catch (error) {
+      console.warn('Não foi possível carregar os detalhes do filme:', error.message);
+    }
+  }
   if (status) status.textContent = '✅ Resultado selecionado. Revise os dados antes de salvar.';
 }
 
