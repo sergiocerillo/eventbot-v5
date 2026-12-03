@@ -119,6 +119,7 @@ function loadData() {
     seen.add(key);
     return true;
   });
+  events.sort(compareEventsByDate);
 
   // Migra o histórico antigo para a coleção usada pelo dashboard.
   if (events.length && events.length !== currentEvents.length) saveEvents();
@@ -320,6 +321,7 @@ function normalizeEvent(event = {}) {
 
 function saveEvents() {
   try {
+    events.sort(compareEventsByDate);
     localStorage.setItem('eventbot_events', JSON.stringify(events));
     return true;
   } catch (e) {
@@ -886,7 +888,19 @@ function getFilteredEvents() {
     filtered = filtered.filter(ev => ev.title === currentArtistFilter);
   }
   
-  return filtered;
+  return filtered.sort(compareEventsByDate);
+}
+
+function compareEventsByDate(first, second) {
+  const eventKey = event => {
+    const date = String(event.date || '').trim();
+    const time = String(event.times?.[0] || '23:59').trim();
+    return /^\d{4}-\d{2}-\d{2}$/.test(date)
+      ? `${date}T${/^\d{2}:\d{2}$/.test(time) ? time : '23:59'}`
+      : '9999-12-31T23:59';
+  };
+
+  return eventKey(first).localeCompare(eventKey(second));
 }
 
 // ── NAVIGATION ──
