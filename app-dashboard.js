@@ -130,6 +130,8 @@ function loadData() {
   } catch (e) {
     venues = getDefaultVenues();
   }
+
+  populateVenueSelect();
   
   // Extract artists
   extractArtists();
@@ -347,6 +349,35 @@ function mergeVenues(storedVenues) {
     }
   });
   return merged;
+}
+
+function populateVenueSelect(selectedValue = '') {
+  const select = document.getElementById('event-venue');
+  if (!select || select.tagName !== 'SELECT') return;
+
+  const uniqueVenues = [];
+  const names = new Set();
+  venues.forEach(venue => {
+    const name = String(venue?.name || '').trim();
+    if (!name || names.has(name.toLowerCase())) return;
+    names.add(name.toLowerCase());
+    uniqueVenues.push(name);
+  });
+
+  const currentValue = selectedValue || select.value;
+  select.innerHTML = [
+    '<option value="">Selecione uma casa de show</option>',
+    ...uniqueVenues.sort((a, b) => a.localeCompare(b, 'pt-BR')).map(name =>
+      `<option value="${escapeHtml(name)}">${escapeHtml(name)}</option>`
+    )
+  ].join('');
+
+  if (currentValue && !names.has(currentValue.toLowerCase())) {
+    select.insertAdjacentHTML('beforeend',
+      `<option value="${escapeHtml(currentValue)}">${escapeHtml(currentValue)}</option>`
+    );
+  }
+  select.value = currentValue;
 }
 
 // ── GOOGLE CALENDAR API ──
@@ -854,6 +885,7 @@ function openEventModal(eventId = null) {
   editingEventId = eventId;
   form.reset();
   const existing = eventId ? events.find(item => item.id === eventId) : null;
+  populateVenueSelect(existing?.venue || '');
   const preview = document.getElementById('event-poster-preview');
   const saveButton = document.getElementById('btn-save-event');
   document.getElementById('event-modal-title').textContent = existing ? 'Editar evento' : 'Cadastrar evento';
