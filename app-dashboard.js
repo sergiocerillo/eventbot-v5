@@ -310,6 +310,7 @@ function normalizeEvent(event = {}) {
     times: Array.isArray(event.times) && event.times.length ? event.times : ['19:00'],
     venue: String(event.venue || event.venue_name || '').trim(),
     ticketLink: String(event.ticketLink || event.ticket_link || event.url || event.link || '').trim(),
+    genre: String(event.genre || event.genero || '').trim(),
     posterUrl,
     posterLookupVersion: event.posterLookupVersion || 0,
     posterLookupAttempted: event.posterLookupVersion === POSTER_LOOKUP_VERSION
@@ -697,6 +698,7 @@ function eventCalendarPayload(event) {
   const endMins = String(endMinutes % 60).padStart(2, '0');
   const description = [
     event.desc || event.description || '',
+    event.genre ? `Gênero: ${event.genre}` : '',
     event.ticketLink ? `Ingressos: ${event.ticketLink}` : '',
     /^https?:\/\//i.test(event.posterUrl || '') ? `Poster: ${event.posterUrl}` : ''
   ].filter(Boolean).join('\n\n');
@@ -976,6 +978,7 @@ function openEventModal(eventId = null) {
     document.getElementById('event-type').value = existing.type || detectEventType(existing.title || '');
     document.getElementById('event-date').value = existing.date || '';
     document.getElementById('event-time').value = existing.times?.[0] || '';
+    document.getElementById('event-genre').value = existing.genre || '';
     document.getElementById('event-venue').value = existing.venue || '';
     document.getElementById('event-ticket').value = existing.ticketLink || '';
     document.getElementById('event-description').value = existing.desc || existing.description || '';
@@ -1029,6 +1032,7 @@ async function extractEventFromLink() {
     if (title) document.getElementById('event-title').value = title;
     if (extracted.date) document.getElementById('event-date').value = extracted.date;
     if (extracted.times?.[0]) document.getElementById('event-time').value = extracted.times[0];
+    if (extracted.genre) document.getElementById('event-genre').value = extracted.genre;
 
     const extractedVenue = extracted.venue || '';
     if (extractedVenue) {
@@ -1121,12 +1125,18 @@ function renderEventSearchResults(items, sourceLabel, resultsId) {
     return;
   }
 
-  results.innerHTML = items.map((item, index) => `
-    <button type="button" class="event-source-result" data-event-source-index="${index}">
-      <span class="event-source-result-title">${escapeHtml(item.title || 'Sem título')}</span>
-      <span class="event-source-result-meta">${escapeHtml([item.date, item.venue].filter(Boolean).join(' · ') || sourceLabel)}</span>
+  results.innerHTML = items.map((item, index) => {
+    const poster = sanitizeImageUrl(item.poster);
+    return `
+    <button type="button" class="event-source-result ${poster ? 'has-poster' : ''}" data-event-source-index="${index}">
+      ${poster ? `<img class="event-source-result-poster" src="${escapeHtml(poster)}" alt="Poster de ${escapeHtml(item.title || 'evento')}" loading="lazy">` : ''}
+      <span>
+        <span class="event-source-result-title">${escapeHtml(item.title || 'Sem título')}</span>
+        <span class="event-source-result-meta">${escapeHtml([item.date, item.genre, item.venue].filter(Boolean).join(' · ') || sourceLabel)}</span>
+      </span>
     </button>
-  `).join('');
+  `;
+  }).join('');
   results.classList.remove('hidden');
 
   results.querySelectorAll('[data-event-source-index]').forEach(button => {
@@ -1145,6 +1155,7 @@ function selectEventSearchResult(item) {
   document.getElementById('event-date').value = /^\d{4}-\d{2}-\d{2}$/.test(item.date || '') ? item.date : '';
   document.getElementById('event-time').value = item.time || '';
   document.getElementById('event-type').value = item.type || 'show';
+  document.getElementById('event-genre').value = item.genre || '';
   updateEventTypeFields();
 
   if (item.type !== 'movie' && item.venue) {
@@ -1203,18 +1214,35 @@ async function searchMoviesForEvent() {
     for (const html of sources) {
       const sourceDocument = new DOMParser().parseFromString(html, 'text/html');
       parseJsonLd(sourceDocument).forEach(node => {
-        if (node['@type'] !== 'ItemList' || !Array.isArray(node.itemListElement)) return;
+        const nodeType = node['@type'];
+        const isItemList = nodeType === 'ItemList' || (Array.isArray(nodeType) && nodeType.includes('ItemList'));
+        if (!isItemList || !Array.isArray(node.itemListElement)) return;
         node.itemListElement.forEach(listItem => {
           const movie = listItem?.item;
-          if (!movie || movie['@type'] !== 'Movie' || !movie.name) return;
-          const slug = String(movie.image || '').match(/\/movie\/([^/]+)\//)?.[1];
+          const movieType = movie?.['@type'];
+          const isMovie = movieType === 'Movie' || (Array.isArray(movieType) && movieType.includes('Movie'));
+          if (!movie || !isMovie || !movie.name) return;
+          const movieImage = Array.isArray(movie.image)
+            ? movie.image[0]
+            : movie.image;
+          const poster = typeof movieImage === 'object'
+            ? movieImage?.url || movieImage?.contentUrl || ''
+            : String(movieImage || '');
+          const slug = String(poster).match(/\/movie\/([^/]+)\//)?.[1];
+          const genre = Array.isArray(movie.genre)
+            ? movie.genre.join(', ')
+            : String(movie.genre || movie.genres || '').trim();
+          const movieDateValue = movie.premiereDate?.localDate || movie.premiereDate || movie.releaseDate || movie.datePublished || movie.dateCreated || '';
+          const movieDate = String(movieDateValue).slice(0, 10);
+          const movieUrl = movie.url || movie.mainEntityOfPage?.['@id'] || INGRESSO_MOVIES_URL;
           addMovie({
             type: 'movie',
             title: movie.name.substring(0, 200),
-            date: /^\d{4}-\d{2}-\d{2}$/.test(movie.dateCreated || '') ? movie.dateCreated : '',
-            ticketLink: slug ? `https://www.ingresso.com/filme/${slug}` : INGRESSO_MOVIES_URL,
-            sourceUrl: INGRESSO_MOVIES_URL,
-            poster: movie.image || ''
+            date: /^\d{4}-\d{2}-\d{2}$/.test(movieDate) ? movieDate : '',
+            genre,
+            ticketLink: slug ? `https://www.ingresso.com/filme/${slug}` : movieUrl,
+            sourceUrl: movieUrl,
+            poster
           });
         });
       });
@@ -1224,7 +1252,8 @@ async function searchMoviesForEvent() {
           const titleElement = item.querySelector('h1, h2, h3, h4, a[title], [class*="title"], [class*="name"]');
           const title = titleElement?.getAttribute('title') || titleElement?.textContent.trim() || '';
           const link = item.querySelector('a')?.href || INGRESSO_MOVIES_URL;
-          if (title) addMovie({type: 'movie', title: title.substring(0, 200), ticketLink: link, sourceUrl: INGRESSO_MOVIES_URL});
+          const poster = item.querySelector('img')?.src || item.querySelector('img')?.dataset.src || '';
+          if (title) addMovie({type: 'movie', title: title.substring(0, 200), ticketLink: link, sourceUrl: INGRESSO_MOVIES_URL, poster});
         });
       }
 
@@ -1232,7 +1261,8 @@ async function searchMoviesForEvent() {
         const title = link.getAttribute('title') || link.textContent.trim();
         const href = link.href || '';
         if (title && title.length > 2) {
-          addMovie({type: 'movie', title: title.substring(0, 200), ticketLink: href, sourceUrl: INGRESSO_MOVIES_URL});
+          const poster = link.querySelector('img')?.src || link.querySelector('img')?.dataset.src || '';
+          addMovie({type: 'movie', title: title.substring(0, 200), ticketLink: href, sourceUrl: href, poster});
         }
       });
 
@@ -1309,6 +1339,7 @@ async function searchSescForEvent() {
 function updateEventTypeFields() {
   const type = document.getElementById('event-type')?.value;
   document.getElementById('event-venue-field')?.classList.toggle('hidden', type === 'movie');
+  document.getElementById('event-genre-field')?.classList.toggle('hidden', type !== 'movie');
 }
 
 function closeEventModal() {
@@ -1374,6 +1405,9 @@ async function saveManualEvent(event) {
         ? ''
         : document.getElementById('event-venue').value.trim(),
       ticketLink: document.getElementById('event-ticket').value.trim(),
+      genre: document.getElementById('event-type').value === 'movie'
+        ? document.getElementById('event-genre').value.trim()
+        : '',
       posterUrl,
       desc: document.getElementById('event-description').value.trim(),
       type: document.getElementById('event-type').value,
@@ -1513,6 +1547,12 @@ function createEventCard(ev) {
           <span class="event-value">${escapeHtml(venue)}</span>
         </div>
       ` : ''}
+      ${isMovie && ev.genre ? `
+        <div class="event-row">
+          <span class="event-label">🏷️ Gênero</span>
+          <span class="event-value">${escapeHtml(ev.genre)}</span>
+        </div>
+      ` : ''}
       <div class="event-row">
         <span class="event-label">🕐 Horário</span>
         <div class="time-slots">
@@ -1529,9 +1569,16 @@ function createEventCard(ev) {
           </span>
         </div>
       ` : ''}
+      <div class="event-row event-sync-row">
+        <span class="event-label">☁️ Agenda</span>
+        <span class="event-value event-sync-status ${ev.calendarEventId ? 'synced' : 'pending'}">
+          ${ev.calendarEventId ? 'Sincronizado' : 'Pendente'}
+        </span>
+      </div>
     </div>
     <div class="event-card-footer">
       <button class="btn-small edit-action">✏️ Editar</button>
+      ${!ev.calendarEventId ? '<button class="btn-small sync-action">☁️ Sincronizar</button>' : ''}
       <button class="btn-small delete-action">🗑️ Deletar</button>
     </div>
   `;
@@ -1546,6 +1593,7 @@ function createEventCard(ev) {
   }
 
   card.querySelector('.edit-action')?.addEventListener('click', () => openEventModal(ev.id));
+  card.querySelector('.sync-action')?.addEventListener('click', () => syncEventToGoogle(ev.id));
   card.querySelector('.delete-action')?.addEventListener('click', () => deleteEvent(ev.id));
   
   return card;
@@ -1669,6 +1717,34 @@ async function deleteEvent(eventId) {
   } catch (error) {
     console.error('Erro ao excluir evento:', error);
     chatMessage('bot', `❌ O evento não foi excluído do Google Calendar: ${error.message}`);
+  }
+}
+
+async function syncEventToGoogle(eventId) {
+  if (!accessToken) {
+    chatMessage('bot', '🔐 Faça login no Google antes de sincronizar eventos.');
+    return;
+  }
+
+  const event = events.find(item => item.id === eventId);
+  if (!event) return;
+
+  try {
+    const existingRemote = await findCalendarEvent(event);
+    const eventToSync = existingRemote
+      ? {...event, calendarEventId: existingRemote.id}
+      : event;
+    const remote = existingRemote
+      ? await updateCalendarEvent(eventToSync)
+      : await createCalendarEvent(eventToSync);
+
+    event.calendarEventId = remote.id;
+    saveEvents();
+    renderDashboard();
+    chatMessage('bot', `✅ “${event.title}” sincronizado com o Google Calendar.`);
+  } catch (error) {
+    console.error('Erro ao sincronizar evento:', error);
+    chatMessage('bot', `❌ Não foi possível sincronizar “${event.title}”: ${error.message}`);
   }
 }
 
@@ -1834,6 +1910,7 @@ function escapeHtml(text) {
 
 // ── EXPORTS ──
 window.deleteEvent = deleteEvent;
+window.syncEventToGoogle = syncEventToGoogle;
 window.handleLoginClick = handleLoginClick;
 window.openEventModal = openEventModal;
 window.toggleTheme = toggleTheme;

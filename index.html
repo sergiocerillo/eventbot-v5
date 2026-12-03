@@ -406,6 +406,12 @@ body.light-mode .nav-tab.active { color: var(--light-text); }
   gap: 8px;
 }
 
+.event-sync-status {
+  font-weight: 600;
+}
+.event-sync-status.synced { color: #79b69b; }
+.event-sync-status.pending { color: #e0a86f; }
+
 .btn-small {
   flex: 1;
   padding: 7px 12px;
@@ -848,6 +854,14 @@ body.light-mode .nav-tab.active { color: var(--light-text); }
   color: var(--sand);
   cursor: pointer;
 }
+.event-source-result.has-poster { grid-template-columns: 52px 1fr; align-items: center; }
+.event-source-result-poster {
+  width: 44px;
+  height: 60px;
+  object-fit: cover;
+  border-radius: 5px;
+  background: rgba(0,0,0,.2);
+}
 .event-source-result:hover { border-color: var(--brown); background: rgba(162,123,92,.15); }
 .event-source-result-title { font-weight: 600; }
 .event-source-result-meta { color: var(--sage); font-size: 11px; }
@@ -1102,6 +1116,9 @@ body.light-mode .nav-tab.active { color: var(--light-text); }
           <option value="movie">Filme</option>
         </select>
       </label>
+      <label id="event-genre-field" class="hidden">Gênero do filme
+        <input id="event-genre" maxlength="160" placeholder="Ex.: Ação, Drama, Comédia">
+      </label>
       <label>Data *<input id="event-date" type="date" required></label>
       <label>Horário<input id="event-time" type="time"></label>
       <label id="event-venue-field">Local
@@ -1148,7 +1165,7 @@ body.light-mode .nav-tab.active { color: var(--light-text); }
 <div id="modals-container"></div>
 <div id="original-app" class="hidden"></div>
 
-<script src="app-dashboard.js?v=event-search-20261203-4"></script>
+<script src="app-dashboard.js?v=event-status-movie-info-20261203-1"></script>
 
 </body>
 </html>
