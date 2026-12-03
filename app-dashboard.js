@@ -1163,11 +1163,12 @@ function getMoviePosterFromDocument(document, pageUrl) {
   const image = document.querySelector('[data-testid="movie-poster-overlay"] img');
   const source = image?.getAttribute('src') || image?.getAttribute('data-src') ||
     image?.getAttribute('data-lazy-src') || image?.getAttribute('srcset')?.split(',')[0]?.trim().split(' ')[0] || '';
-  if (!source) return '';
+  const fallback = source || document.querySelector('meta[property="og:image"], meta[name="twitter:image"]')?.getAttribute('content') || '';
+  if (!fallback) return '';
   try {
-    return sanitizeImageUrl(new URL(source, pageUrl).href);
+    return sanitizeImageUrl(new URL(fallback, pageUrl).href);
   } catch (error) {
-    return sanitizeImageUrl(source);
+    return sanitizeImageUrl(fallback);
   }
 }
 
@@ -1177,7 +1178,7 @@ function getMovieReleaseDateFromDocument(document) {
     return type === 'Movie' || (Array.isArray(type) && type.includes('Movie'));
   });
   const structuredDate = movieNode?.releaseDate || movieNode?.premiereDate?.localDate ||
-    movieNode?.premiereDate || movieNode?.datePublished || '';
+    movieNode?.premiereDate || movieNode?.datePublished || movieNode?.dateCreated || '';
   const structuredResult = normalizeMovieReleaseDate(structuredDate);
   if (structuredResult) return structuredResult;
 
