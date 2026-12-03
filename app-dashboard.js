@@ -1194,13 +1194,51 @@ function getMovieReleaseDateFromDocument(document) {
   return normalizeMovieReleaseDate(labeledDate?.[1] || '');
 }
 
-async function fetchMovieDetails(movieUrl) {
+function normalizeSearchText(value) {
+  return String(value || '')
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, ' ')
+    .trim();
+}
+
+function getMoviePosterFromRawText(rawText, movieTitle, pageUrl) {
+  const images = Array.from(rawText.matchAll(/!\[([^\]]*)\]\((https?:\/\/[^\s)]+)\)/gi))
+    .map(match => ({alt: match[1], url: match[2]}))
+    .filter(image => /\/movie\//i.test(image.url));
+  if (!images.length) return '';
+
+  const titleWords = normalizeSearchText(movieTitle).split(' ').filter(word => word.length > 2);
+  const matchingImage = images.find(image => {
+    const alt = normalizeSearchText(image.alt);
+    return !alt.includes('banner') && titleWords.filter(word => alt.includes(word)).length >= Math.min(2, titleWords.length);
+  });
+  const image = matchingImage || images.find(item => !normalizeSearchText(item.alt).includes('banner')) || images[0];
+  try {
+    return sanitizeImageUrl(new URL(image.url, pageUrl).href);
+  } catch (error) {
+    return sanitizeImageUrl(image.url);
+  }
+}
+
+function getMovieReleaseDateFromRawText(rawText) {
+  const releaseMatch = rawText.match(/(?:ESTREIA|LAN[CÇ]AMENTO)\s+(\d{1,2}[/.\-]\d{1,2}(?:[/.\-]\d{4})?)/i);
+  if (!releaseMatch) return '';
+  const date = releaseMatch[1].includes('/') || releaseMatch[1].includes('.') || releaseMatch[1].includes('-')
+    ? releaseMatch[1]
+    : '';
+  const withYear = /\d{4}$/.test(date) ? date : `${date}/${new Date().getFullYear()}`;
+  return normalizeMovieReleaseDate(withYear);
+}
+
+async function fetchMovieDetails(movieUrl, movieTitle = '') {
   if (!/^https?:\/\/.*ingresso\.com\/filme\//i.test(movieUrl || '')) return {};
   const sources = await fetchSourceCandidates(movieUrl);
   for (const html of sources) {
     const document = new DOMParser().parseFromString(html, 'text/html');
-    const poster = getMoviePosterFromDocument(document, movieUrl);
-    const releaseDate = getMovieReleaseDateFromDocument(document);
+    const poster = getMoviePosterFromDocument(document, movieUrl) || getMoviePosterFromRawText(html, movieTitle, movieUrl);
+    const releaseDate = getMovieReleaseDateFromDocument(document) || getMovieReleaseDateFromRawText(html);
     const movieNode = parseJsonLd(document).find(node => {
       const type = node?.['@type'];
       return type === 'Movie' || (Array.isArray(type) && type.includes('Movie'));
@@ -1243,7 +1281,7 @@ async function selectEventSearchResult(item) {
   if (item.type === 'movie' && item.ticketLink) {
     if (status) status.textContent = '⏳ Buscando data de lançamento e poster na página do filme...';
     try {
-      const details = await fetchMovieDetails(item.ticketLink);
+      const details = await fetchMovieDetails(item.ticketLink, item.title);
       if (details.date) document.getElementById('event-date').value = details.date;
       if (details.genre) document.getElementById('event-genre').value = details.genre;
       if (details.poster) {
