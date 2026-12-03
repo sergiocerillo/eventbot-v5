@@ -1766,3 +1766,5 @@ window.deleteEvent = deleteEvent;
 window.handleLoginClick = handleLoginClick;
 window.openEventModal = openEventModal;
 window.toggleTheme = toggleTheme;
+window.applyFilter = applyFilter;
+window.resetFilters = resetFilters;
