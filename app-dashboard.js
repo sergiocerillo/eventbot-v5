@@ -1080,7 +1080,7 @@ function createEventCard(ev) {
   card.innerHTML = `
     <div class="event-poster-wrap">
       ${posterUrl ? '<img class="event-poster" alt="Poster do evento">' : ''}
-      <div class="event-poster-placeholder" ${posterUrl ? 'style="display:none"' : ''}>${isMovie ? '🎬' : '🎵'}</div>
+      <div class="event-poster-placeholder" ${posterUrl ? 'style="display:none"' : ''}>🎵</div>
     </div>
     <div class="event-card-header">
       <div class="event-title">${escapeHtml(ev.title || 'Sem título')}</div>
@@ -1103,7 +1103,7 @@ function createEventCard(ev) {
         <div class="event-row">
           <span class="event-label">🎫 Ingressos</span>
           <span class="event-value">
-            <a href="${escapeHtml(ev.ticketLink)}" target="_blank" rel="noopener" style="color: var(--event-text);">
+            <a href="${escapeHtml(ev.ticketLink)}" target="_blank" rel="noopener" style="color: var(--bl);">
               Ver ingressos
             </a>
           </span>
