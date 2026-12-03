@@ -36,6 +36,9 @@ const cfg = {
 };
 
 const POSTER_LOOKUP_VERSION = 2;
+const INGRESSO_MOVIES_URL = 'https://www.ingresso.com/filmes/em-breve';
+const SESC_SHOWS_API_URL = 'https://www.sescsp.org.br/wp-json/wp/v1/atividades/filter?publico=&atividade=shows-espetaculos-e-performances&linguagem=&tipo=atividade&dinamico=true&ppp=40&page=1';
+let eventSearchResults = [];
 
 // Catálogo inicial de casas de shows e espaços culturais da capital.
 // O usuário pode complementar a lista pelo localStorage sem perder os padrões.
@@ -901,6 +904,8 @@ function setupNavigation() {
   document.getElementById('btn-cancel-event')?.addEventListener('click', closeEventModal);
   document.getElementById('event-form')?.addEventListener('submit', saveManualEvent);
   document.getElementById('btn-extract-event')?.addEventListener('click', extractEventFromLink);
+  document.getElementById('btn-search-movies')?.addEventListener('click', searchMoviesForEvent);
+  document.getElementById('btn-search-sesc')?.addEventListener('click', searchSescForEvent);
   document.getElementById('venue-form')?.addEventListener('submit', saveVenue);
   document.getElementById('event-type')?.addEventListener('change', updateEventTypeFields);
   document.getElementById('event-poster-url')?.addEventListener('input', previewPosterUrl);
@@ -1035,6 +1040,184 @@ async function extractEventFromLink() {
       button.disabled = false;
       button.textContent = '🔎 Extrair informações';
     }
+  }
+}
+
+async function fetchSourceText(url) {
+  const proxies = [
+    url => url,
+    url => 'https://api.allorigins.win/raw?url=' + encodeURIComponent(url),
+    url => 'https://corsproxy.io/?' + encodeURIComponent(url),
+    url => 'https://api.codetabs.com/v1/proxy?quest=' + encodeURIComponent(url)
+  ];
+  let lastError = null;
+
+  for (const makeUrl of proxies) {
+    try {
+      const response = await fetch(makeUrl(url), {signal: AbortSignal.timeout(15000)});
+      if (!response.ok) {
+        lastError = new Error(`HTTP ${response.status}`);
+        continue;
+      }
+      return await response.text();
+    } catch (error) {
+      lastError = error;
+    }
+  }
+
+  throw lastError || new Error('Não foi possível acessar a fonte.');
+}
+
+function parseJsonLd(document) {
+  const nodes = [];
+  document.querySelectorAll('script[type="application/ld+json"]').forEach(script => {
+    try {
+      const data = JSON.parse(script.textContent || 'null');
+      const graph = Array.isArray(data) ? data : (data?.['@graph'] || [data]);
+      nodes.push(...graph.filter(Boolean));
+    } catch (error) {
+      console.warn('JSON-LD inválido na fonte:', error.message);
+    }
+  });
+  return nodes;
+}
+
+function renderEventSearchResults(items, sourceLabel) {
+  const results = document.getElementById('event-source-results');
+  if (!results) return;
+
+  eventSearchResults = items;
+  if (!items.length) {
+    results.innerHTML = `<div class="event-extractor-status">Nenhum resultado encontrado em ${escapeHtml(sourceLabel)}.</div>`;
+    results.classList.remove('hidden');
+    return;
+  }
+
+  results.innerHTML = items.map((item, index) => `
+    <button type="button" class="event-source-result" data-event-source-index="${index}">
+      <span class="event-source-result-title">${escapeHtml(item.title || 'Sem título')}</span>
+      <span class="event-source-result-meta">${escapeHtml([item.date, item.venue].filter(Boolean).join(' · ') || sourceLabel)}</span>
+    </button>
+  `).join('');
+  results.classList.remove('hidden');
+
+  results.querySelectorAll('[data-event-source-index]').forEach(button => {
+    button.addEventListener('click', () => {
+      const item = eventSearchResults[Number(button.dataset.eventSourceIndex)];
+      if (item) selectEventSearchResult(item);
+    });
+  });
+}
+
+function selectEventSearchResult(item) {
+  document.getElementById('event-title').value = item.title || '';
+  document.getElementById('event-date').value = /^\d{4}-\d{2}-\d{2}$/.test(item.date || '') ? item.date : '';
+  document.getElementById('event-time').value = item.time || '';
+  document.getElementById('event-type').value = item.type || 'show';
+  updateEventTypeFields();
+
+  if (item.type !== 'movie' && item.venue) {
+    populateVenueSelect(item.venue);
+    document.getElementById('event-venue').value = item.venue;
+  } else {
+    document.getElementById('event-venue').value = '';
+  }
+
+  document.getElementById('event-ticket').value = item.ticketLink || item.sourceUrl || '';
+  document.getElementById('event-source-link').value = item.sourceUrl || item.ticketLink || '';
+  document.getElementById('event-description').value = item.description || '';
+  if (item.poster) {
+    document.getElementById('event-poster-url').value = item.poster;
+    previewPosterUrl({target: {value: item.poster}});
+  }
+
+  document.getElementById('event-source-results')?.classList.add('hidden');
+  const status = document.getElementById('event-extraction-status');
+  if (status) status.textContent = '✅ Resultado selecionado. Revise os dados antes de salvar.';
+}
+
+async function searchMoviesForEvent() {
+  const results = document.getElementById('event-source-results');
+  const status = document.getElementById('event-extraction-status');
+  if (status) status.textContent = '🎬 Buscando filmes no Ingresso.com...';
+  if (results) {
+    results.classList.remove('hidden');
+    results.innerHTML = '<div class="event-extractor-status">Baixando lista de filmes...</div>';
+  }
+
+  try {
+    const html = await fetchSourceText(INGRESSO_MOVIES_URL);
+    const document = new DOMParser().parseFromString(html, 'text/html');
+    const movies = [];
+
+    parseJsonLd(document).forEach(node => {
+      if (node['@type'] !== 'ItemList' || !Array.isArray(node.itemListElement)) return;
+      node.itemListElement.forEach(listItem => {
+        const movie = listItem?.item;
+        if (!movie || movie['@type'] !== 'Movie' || !movie.name) return;
+        const slug = String(movie.image || '').match(/\/movie\/([^/]+)\//)?.[1];
+        movies.push({
+          type: 'movie',
+          title: movie.name.substring(0, 200),
+          date: /^\d{4}-\d{2}-\d{2}$/.test(movie.dateCreated || '') ? movie.dateCreated : '',
+          ticketLink: slug ? `https://www.ingresso.com/filme/${slug}` : INGRESSO_MOVIES_URL,
+          sourceUrl: INGRESSO_MOVIES_URL,
+          poster: movie.image || ''
+        });
+      });
+    });
+
+    if (!movies.length) {
+      document.querySelectorAll('[data-testid="event-item"]').forEach(item => {
+        const titleElement = item.querySelector('h1, h2, h3, h4, a[title], [class*="title"], [class*="name"]');
+        const title = titleElement?.getAttribute('title') || titleElement?.textContent.trim() || '';
+        const link = item.querySelector('a')?.href || INGRESSO_MOVIES_URL;
+        if (title) movies.push({type: 'movie', title: title.substring(0, 200), ticketLink: link, sourceUrl: INGRESSO_MOVIES_URL});
+      });
+    }
+
+    renderEventSearchResults(movies, 'Ingresso.com');
+    if (status) status.textContent = movies.length
+      ? `🎬 ${movies.length} filme${movies.length === 1 ? '' : 's'} encontrado${movies.length === 1 ? '' : 's'}.`
+      : 'Nenhum filme encontrado na página.';
+  } catch (error) {
+    if (status) status.textContent = `❌ Erro ao buscar filmes: ${error.message}`;
+    if (results) results.classList.add('hidden');
+  }
+}
+
+async function searchSescForEvent() {
+  const results = document.getElementById('event-source-results');
+  const status = document.getElementById('event-extraction-status');
+  if (status) status.textContent = '🎭 Buscando shows no Sesc...';
+  if (results) {
+    results.classList.remove('hidden');
+    results.innerHTML = '<div class="event-extractor-status">Baixando programação do Sesc...</div>';
+  }
+
+  try {
+    const text = await fetchSourceText(SESC_SHOWS_API_URL);
+    const payload = JSON.parse(text);
+    const shows = (payload.atividade || []).map(item => {
+      const unit = item.unidade?.[0];
+      return {
+        type: 'show',
+        title: String(item.titulo || '').substring(0, 200),
+        date: String(item.dataPrimeiraSessao || '').match(/^\d{4}-\d{2}-\d{2}/)?.[0] || '',
+        venue: unit ? `Sesc ${unit.name}` : '',
+        ticketLink: item.link ? `https://www.sescsp.org.br${item.link}` : 'https://www.sescsp.org.br/tipos-linguagens/shows-espetaculos-e-performances/',
+        sourceUrl: 'https://www.sescsp.org.br/tipos-linguagens/shows-espetaculos-e-performances/',
+        poster: item.imagem || ''
+      };
+    }).filter(item => item.title);
+
+    renderEventSearchResults(shows, 'Sesc São Paulo');
+    if (status) status.textContent = shows.length
+      ? `🎭 ${shows.length} show${shows.length === 1 ? '' : 's'} encontrado${shows.length === 1 ? '' : 's'}.`
+      : 'Nenhum show encontrado na programação do Sesc.';
+  } catch (error) {
+    if (status) status.textContent = `❌ Erro ao buscar shows: ${error.message}`;
+    if (results) results.classList.add('hidden');
   }
 }
 
